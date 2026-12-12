@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1206 Command" />
   <link rel="manifest" href="./manifest.json" />
-  <title>1206 Muttrah Square — Command Center v5.0</title>
+  <title>1206 Muttrah Square — Command Center v5.1</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -54,7 +54,7 @@
     <div class="h-10 w-10 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center shadow-lg shadow-blue-600/30 text-sm">1206</div>
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-[11px] txt-muted">Command Center v5.0</div>
+      <div class="text-[11px] txt-muted">Command Center v5.1</div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -938,7 +938,16 @@ function viewProcurement() {
       (STATE.procCat === 'All' || p.Category === STATE.procCat) &&
       (STATE.procType === 'All' || p.SourceType === STATE.procType) &&
       (!STATE.search || JSON.stringify(p).toLowerCase().includes(STATE.search));
-  }).sort((a,b) => num(b.AgingDays) - num(a.AgingDays));
+  }).sort((a,b) => {
+    const rank = x => x.ActionBucket === 'To Raise / Expedite' ? 1
+                    : x.ActionBucket === 'MAS-Blocking MR' ? 2
+                    : x.ActionBucket === 'Pending with Procurement' ? 3
+                    : x.ActionBucket === 'PO Issued / Pending Delivery' ? 4 : 5;
+    const ra = rank(a), rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    if (a.SourceType === 'MAS-Float' && b.SourceType === 'MAS-Float') return num(a.AgingDays) - num(b.AgingDays);
+    return num(b.AgingDays) - num(a.AgingDays);
+  });
 
   return `
     <div class="flex flex-wrap items-baseline justify-between gap-2">
