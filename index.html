@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1206 Command" />
   <link rel="manifest" href="./manifest.json" />
-  <title>1206 Muttrah Square — Command Center</title>
+  <title>1206 Muttrah Square — Command Center v5.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -24,14 +24,14 @@
     body {
       background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      padding-bottom: calc(74px + env(safe-area-inset-bottom));
+      padding-bottom: calc(76px + env(safe-area-inset-bottom));
     }
     @media (min-width: 1024px) { body { padding-bottom: 24px; } }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
     .card-sub { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; }
     .txt-muted { color: var(--muted); }
     .bdr { border-color: var(--border); }
-    .btn-touch { min-height: 40px; min-width: 40px; }
+    .btn-touch { min-height: 38px; min-width: 38px; }
     .nav-active { background: rgba(59,130,246,0.16); color: #60a5fa; border-color: rgba(59,130,246,0.35); }
     html.sunlight .nav-active { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
     .badge-party { cursor: pointer; transition: transform .12s ease; }
@@ -54,7 +54,7 @@
     <div class="h-10 w-10 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center shadow-lg shadow-blue-600/30 text-sm">1206</div>
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-xs txt-muted">Command Center</div>
+      <div class="text-[11px] txt-muted">Command Center v5.0</div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -73,11 +73,11 @@
 <div class="lg:pl-60 min-h-screen flex flex-col">
 
   <!-- TOP COMMAND BAR -->
-  <header class="no-print sticky top-0 z-20 border-b bdr backdrop-blur-md" style="background:color-mix(in srgb, var(--surface) 90%, transparent); padding-top:env(safe-area-inset-top)">
+  <header class="no-print sticky top-0 z-20 border-b bdr backdrop-blur-md" style="background:color-mix(in srgb, var(--surface) 92%, transparent); padding-top:env(safe-area-inset-top)">
     <div class="px-3 lg:px-6 py-2.5 flex flex-wrap items-center gap-2">
       <div class="flex items-center gap-2 lg:hidden mr-auto">
         <div class="h-8 w-8 rounded-lg bg-blue-600 text-white font-black text-xs flex items-center justify-center">1206</div>
-        <span class="font-bold text-sm">Muttrah Sq</span>
+        <span class="font-bold text-sm">Muttrah Sq <span class="text-[10px] text-blue-400 font-semibold">v5</span></span>
       </div>
 
       <!-- Date Controls -->
@@ -89,18 +89,21 @@
       </div>
 
       <!-- Search -->
-      <div class="relative flex-1 min-w-[160px] max-w-xs hidden sm:block">
+      <div class="relative flex-1 min-w-[150px] max-w-xs hidden sm:block">
         <i data-lucide="search" class="w-4 h-4 txt-muted absolute left-3 top-1/2 -translate-y-1/2"></i>
-        <input id="globalSearch" oninput="handleSearch(this.value)" placeholder="Search items, submittals, gate…" class="w-full pl-9 pr-3 py-2 text-xs rounded-xl card-sub outline-none focus:border-blue-500" />
+        <input id="globalSearch" oninput="handleSearch(this.value)" placeholder="Search anything across v5…" class="w-full pl-9 pr-3 py-2 text-xs rounded-xl card-sub outline-none focus:border-blue-500" />
       </div>
 
       <!-- Right Actions -->
       <div class="flex items-center gap-1.5 ml-auto">
-        <button onclick="copyExecutiveBrief()" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500" title="Copy WhatsApp / PD Brief">
-          <i data-lucide="clipboard-copy" class="w-3.5 h-3.5 text-emerald-400"></i><span class="hidden md:inline">Copy Brief</span>
+        <button onclick="toggleCommercial()" id="commBtn" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5 hover:border-emerald-500" title="Toggle Commercial / Billing / EVM visibility">
+          <i data-lucide="lock" id="commIcon" class="w-3.5 h-3.5 txt-muted"></i><span class="hidden md:inline" id="commLbl">Commercial</span>
+        </button>
+        <button onclick="copyExecutiveBrief()" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500" title="Copy WhatsApp / PD Brief">
+          <i data-lucide="clipboard-copy" class="w-3.5 h-3.5 text-emerald-400"></i><span class="hidden xl:inline">Copy Brief</span>
         </button>
         <button onclick="toggleTheme()" id="themeBtn" class="btn-touch px-2.5 rounded-xl card-sub flex items-center gap-1 text-xs font-semibold" title="Toggle Dark / Sunlight Mode">
-          <i data-lucide="sun" class="w-4 h-4 text-amber-400"></i><span class="hidden xl:inline">Sunlight</span>
+          <i data-lucide="sun" class="w-4 h-4 text-amber-400"></i>
         </button>
         <button onclick="triggerLiveSync()" id="syncBtn" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
           <i data-lucide="refresh-cw" id="syncIcon" class="w-3.5 h-3.5"></i><span class="hidden sm:inline">Sync</span>
@@ -124,14 +127,14 @@
   </header>
 
   <!-- VIEW CONTAINER -->
-  <main id="appMain" class="flex-1 p-3 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5"></main>
+  <main id="appMain" class="flex-1 p-3 lg:p-6 max-w-[1640px] w-full mx-auto space-y-5"></main>
 </div>
 
 <!-- IPAD / MOBILE BOTTOM NAV -->
-<nav id="mobileNav" class="no-print lg:hidden fixed bottom-0 inset-x-0 border-t bdr z-30 flex items-center justify-around px-1 pt-1.5" style="background:var(--surface); padding-bottom:max(8px, env(safe-area-inset-bottom))"></nav>
+<nav id="mobileNav" class="no-print lg:hidden fixed bottom-0 inset-x-0 border-t bdr z-30 flex items-center justify-around px-1 pt-1.5 overflow-x-auto no-scrollbar" style="background:var(--surface); padding-bottom:max(8px, env(safe-area-inset-bottom))"></nav>
 
 <!-- FLOATING QUICK ADD (MOBILE/IPAD) -->
-<button onclick="openQuickAdd('followup')" class="no-print lg:hidden fixed right-4 bottom-20 z-30 h-13 w-13 p-3.5 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/40 flex items-center justify-center">
+<button onclick="openQuickAdd('followup')" class="no-print lg:hidden fixed right-4 bottom-20 z-30 h-12 w-12 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/40 flex items-center justify-center">
   <i data-lucide="plus" class="w-6 h-6"></i>
 </button>
 
@@ -148,7 +151,7 @@
   <div id="drawerBody" class="flex-1 overflow-y-auto p-4 space-y-4"></div>
 </aside>
 
-<!-- MODAL SHELL (Quick Add / Setup / Notes) -->
+<!-- MODAL SHELL -->
 <div id="modalRoot" class="no-print fixed inset-0 bg-black/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
   <div class="card w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
     <div class="p-4 border-b bdr flex items-center justify-between">
@@ -164,7 +167,7 @@
 
 <script>
 /* ============================================================================
-   STATE, CONFIG & CACHE
+   STATE, CONFIG & CACHE (reuses v4 keys so URL & PIN stay connected)
 ============================================================================ */
 const LS_CFG = 'p1206_api_cfg_v4';
 const LS_CACHE = 'p1206_data_cache_v4';
@@ -176,38 +179,57 @@ let STATE = {
   tab: 'today',
   date: '',
   search: '',
+  commercial: false, // Hidden by default — 1 tap to reveal
   actFilter: 'Active',
   actPkg: 'All',
   itemFilter: 'Open',
   itemOwner: 'All',
+  engSubTab: 'radar', // radar | qaqc | conflicts | audit
   engFilter: 'Bottlenecks',
   engType: 'All',
   engLatestOnly: true,
+  qaType: 'All',
+  procBucket: 'Actionable',
+  procCat: 'All',
+  procType: 'All',
+  lookWin: 'All',
+  lookCat: 'All',
   trendDays: 30,
   syncing: false
 };
 let CHARTS = {};
 
 const TABS = [
-  { id: 'today', label: 'Today', icon: 'layout-dashboard' },
-  { id: 'activities', label: 'Activities', icon: 'layers' },
-  { id: 'followups', label: 'Follow-ups', icon: 'check-square' },
-  { id: 'meetings', label: 'Meetings', icon: 'calendar' },
-  { id: 'engineering', label: 'Eng & Conflicts', icon: 'shield-alert' },
-  { id: 'analytics', label: 'Analytics', icon: 'bar-chart-3' }
+  { id: 'today', label: 'Today', short: 'Today', icon: 'layout-dashboard' },
+  { id: 'schedule', label: 'Schedule & Future', short: 'Schedule', icon: 'calendar-clock' },
+  { id: 'procurement', label: 'Procurement', short: 'Procure', icon: 'package-search' },
+  { id: 'engineering', label: 'Eng, QA & Audit', short: 'Eng/QA', icon: 'shield-alert' },
+  { id: 'activities', label: 'Activities', short: 'Site Pkg', icon: 'layers' },
+  { id: 'followups', label: 'Follow-ups', short: 'Tasks', icon: 'check-square' },
+  { id: 'meetings', label: 'Meetings', short: 'Meetings', icon: 'calendar' },
+  { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' }
 ];
 
 /* ============================================================================
    HELPERS
 ============================================================================ */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const num = v => { const n = parseFloat(String(v || 0).replace(/,/g,'')); return isNaN(n) ? 0 : n; };
+const num = v => { const n = parseFloat(String(v == null ? 0 : v).replace(/,/g,'')); return isNaN(n) ? 0 : n; };
+const fmtOmr = v => num(v).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' OMR';
+const fmtNum = v => num(v).toLocaleString('en-US', { maximumFractionDigits: 1 });
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 function addDays(iso, d) {
   const dt = new Date((iso || todayIso()) + 'T00:00:00');
   dt.setDate(dt.getDate() + d);
   return dt.toISOString().slice(0, 10);
+}
+
+function daysBetween(aIso, bIso) {
+  if (!aIso || !bIso) return 0;
+  const a = new Date(aIso + 'T00:00:00Z').getTime();
+  const b = new Date(bIso + 'T00:00:00Z').getTime();
+  return (isNaN(a) || isNaN(b)) ? 0 : Math.round((b - a) / 86400000);
 }
 
 function fmtDateLong(iso) {
@@ -222,7 +244,7 @@ function toast(msg, isErr) {
   el.style.borderColor = isErr ? '#ef4444' : '#334155';
   el.classList.remove('hidden');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.add('hidden'), 3000);
+  toast._t = setTimeout(() => el.classList.add('hidden'), 3200);
 }
 
 function partyOf(text) {
@@ -241,10 +263,10 @@ function isBottleneckStatus(st) {
 
 function badgeClass(st) {
   const s = String(st || '').toLowerCase();
-  if (/reject|critical|overdue/.test(s)) return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
-  if (/revise|high|check|hold|snooz/.test(s)) return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
-  if (/approv|done|completed|settled|reciev|receiv/.test(s)) return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
-  if (/active|review|upcoming|open/.test(s)) return 'bg-blue-500/15 text-blue-400 border-blue-500/30';
+  if (/reject|critical|overdue|high/.test(s)) return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
+  if (/revise|medium|check|hold|snooz|expedite|blocking|pending/.test(s)) return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+  if (/approv|done|completed|settled|reciev|receiv|awarded|delivered|closed/.test(s)) return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+  if (/active|review|upcoming|open|progress|next/.test(s)) return 'bg-blue-500/15 text-blue-400 border-blue-500/30';
   return 'bg-slate-500/15 txt-muted border-slate-500/30';
 }
 
@@ -273,25 +295,21 @@ async function apiPost(action, payload) {
 }
 
 async function loadBootstrap(silent) {
-  if (!CFG.url || !CFG.key) {
-    renderDisconnected();
-    return;
-  }
+  if (!CFG.url || !CFG.key) { renderDisconnected(); return; }
   setSyncing(true);
   try {
     const data = await apiGet('bootstrap');
     DB = data;
     localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    if (!STATE.date || !DB.daily.some(d => d.Date === STATE.date)) {
-      const dates = (DB.daily || []).map(d => d.Date).filter(Boolean).sort();
-      // Pick latest date that has either manpower or activities or gate
+    if (!STATE.date || !(DB.daily || []).some(d => d.Date === STATE.date)) {
       const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
+      const dates = (DB.daily || []).map(d => d.Date).filter(Boolean).sort();
       STATE.date = rich.length ? rich[rich.length - 1] : (dates.length ? dates[dates.length - 1] : todayIso());
     }
     document.getElementById('datePicker').value = STATE.date;
     updateHeaderStatus();
     render();
-    if (!silent) toast('Synced live from Google Sheet');
+    if (!silent) toast('Loaded live v' + (DB.version || '5.0') + ' data');
   } catch (err) {
     updateHeaderStatus('Offline / ' + err.message);
     toast(err.message, true);
@@ -304,14 +322,14 @@ async function loadBootstrap(silent) {
 async function triggerLiveSync() {
   if (!CFG.url || !CFG.key) return openSetupModal();
   setSyncing(true);
-  toast('Running full Drive sync (Site Records, Gate, WPR, Logs)…');
+  toast('Running full v5.0 sync (Site, Gate, Logs, Procurement, Weekly .xlsx + Audit)…');
   try {
     const data = await apiPost('triggerSync', {});
     DB = data;
     localStorage.setItem(LS_CACHE, JSON.stringify(DB));
     updateHeaderStatus();
     render();
-    toast('Full sync complete!');
+    toast('Full v5.0 sync & audit complete!');
   } catch (err) {
     toast('Sync error: ' + err.message, true);
   } finally {
@@ -328,14 +346,25 @@ function setSyncing(flag) {
 function updateHeaderStatus(errText) {
   const b = document.getElementById('connBadge');
   const l = document.getElementById('lastSyncLabel');
-  if (errText) {
-    if (b) b.textContent = errText;
-    if (l) l.textContent = errText;
-    return;
-  }
+  if (errText) { if (b) b.textContent = errText; if (l) l.textContent = errText; return; }
   const stamp = (DB && DB.lastSync) ? `Synced ${DB.lastSync}` : 'Connected';
-  if (b) b.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1"></span>Live`;
+  if (b) b.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1"></span>Live v${esc((DB && DB.version) || '5.0')}`;
   if (l) l.textContent = stamp;
+}
+
+function toggleCommercial() {
+  STATE.commercial = !STATE.commercial;
+  const btn = document.getElementById('commBtn');
+  const lbl = document.getElementById('commLbl');
+  const icon = document.getElementById('commIcon');
+  if (btn) btn.classList.toggle('border-emerald-500', STATE.commercial);
+  if (lbl) lbl.textContent = STATE.commercial ? 'Commercial: ON' : 'Commercial';
+  if (icon) {
+    icon.setAttribute('data-lucide', STATE.commercial ? 'unlock' : 'lock');
+    icon.className = STATE.commercial ? 'w-3.5 h-3.5 text-emerald-400' : 'w-3.5 h-3.5 txt-muted';
+  }
+  toast(STATE.commercial ? 'Commercial / EVM / Billing visible' : 'Commercial panels hidden (Site Safe)');
+  render();
 }
 
 /* ============================================================================
@@ -343,54 +372,45 @@ function updateHeaderStatus(errText) {
 ============================================================================ */
 function renderNav() {
   const openItems = DB ? (DB.items || []).filter(i => i.Status === 'Open').length : 0;
+  const highAudits = DB ? (DB.weeklyAudit || []).filter(a => /high/i.test(a.Severity)).length : 0;
   const openConf = DB ? (DB.conflicts || []).filter(c => c.Status !== 'Settled').length : 0;
+  const procUrgent = DB ? (DB.procurement || []).filter(p => /blocking|expedite|pending/i.test(p.ActionBucket)).length : 0;
 
   document.getElementById('desktopNav').innerHTML = TABS.map(t => {
     const active = STATE.tab === t.id;
-    const badge = t.id === 'followups' && openItems ? `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-400 font-bold">${openItems}</span>`
-                : t.id === 'engineering' && openConf ? `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-400 font-bold">${openConf}</span>` : '';
+    let badge = '';
+    if (t.id === 'followups' && openItems) badge = `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-400 font-bold">${openItems}</span>`;
+    else if (t.id === 'engineering' && (openConf + highAudits)) badge = `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-400 font-bold">${openConf + highAudits}</span>`;
+    else if (t.id === 'procurement' && procUrgent) badge = `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-400 font-bold">${procUrgent}</span>`;
     return `<button onclick="setTab('${t.id}')" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold border border-transparent transition ${active ? 'nav-active' : 'txt-muted hover:bg-slate-500/10'}">
-      <i data-lucide="${t.icon}" class="w-4 h-4 shrink-0"></i><span>${t.label}</span>${badge}
+      <i data-lucide="${t.icon}" class="w-4 h-4 shrink-0"></i><span class="truncate">${t.label}</span>${badge}
     </button>`;
   }).join('');
 
   document.getElementById('mobileNav').innerHTML = TABS.map(t => {
     const active = STATE.tab === t.id;
-    return `<button onclick="setTab('${t.id}')" class="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl ${active ? 'text-blue-400 font-bold' : 'txt-muted'}">
+    return `<button onclick="setTab('${t.id}')" class="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl shrink-0 ${active ? 'text-blue-400 font-bold' : 'txt-muted'}">
       <i data-lucide="${t.icon}" class="w-5 h-5"></i>
-      <span class="text-[10px] leading-none">${t.label.split(' ')[0]}</span>
+      <span class="text-[10px] leading-none">${t.short}</span>
     </button>`;
   }).join('');
 }
 
-function setTab(id) {
+function setTab(id, subTab) {
   STATE.tab = id;
+  if (subTab && id === 'engineering') STATE.engSubTab = subTab;
   render();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-function setDate(iso) {
-  if (!iso) return;
-  STATE.date = iso;
-  document.getElementById('datePicker').value = iso;
-  render();
-}
-
-function shiftDate(delta) {
-  setDate(addDays(STATE.date || todayIso(), delta));
-}
-
+function setDate(iso) { if (!iso) return; STATE.date = iso; document.getElementById('datePicker').value = iso; render(); }
+function shiftDate(delta) { setDate(addDays(STATE.date || todayIso(), delta)); }
 function jumpLatest() {
   if (!DB || !DB.daily || !DB.daily.length) return setDate(todayIso());
   const rich = DB.daily.filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
   setDate(rich.length ? rich[rich.length - 1] : DB.daily[DB.daily.length - 1].Date);
 }
-
-function handleSearch(val) {
-  STATE.search = val.trim().toLowerCase();
-  render();
-}
-
+function handleSearch(val) { STATE.search = val.trim().toLowerCase(); render(); }
 function toggleTheme() {
   const isSun = document.documentElement.classList.toggle('sunlight');
   localStorage.setItem(LS_THEME, isSun ? 'sunlight' : 'dark');
@@ -405,11 +425,13 @@ function render() {
   if (!DB) { renderDisconnected(); lucide.createIcons(); return; }
   const root = document.getElementById('appMain');
   if (STATE.tab === 'today') root.innerHTML = viewToday();
+  else if (STATE.tab === 'schedule') { root.innerHTML = viewSchedule(); setTimeout(mountSCurveChart, 30); }
+  else if (STATE.tab === 'procurement') root.innerHTML = viewProcurement();
+  else if (STATE.tab === 'engineering') root.innerHTML = viewEngineering();
   else if (STATE.tab === 'activities') root.innerHTML = viewActivities();
   else if (STATE.tab === 'followups') root.innerHTML = viewFollowups();
   else if (STATE.tab === 'meetings') root.innerHTML = viewMeetings();
-  else if (STATE.tab === 'engineering') root.innerHTML = viewEngineering();
-  else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); setTimeout(mountCharts, 30); }
+  else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); setTimeout(mountAnalyticsCharts, 30); }
   lucide.createIcons();
 }
 
@@ -417,12 +439,52 @@ function renderDisconnected(err) {
   document.getElementById('appMain').innerHTML = `
     <div class="max-w-lg mx-auto mt-10 card p-6 text-center space-y-4">
       <div class="h-14 w-14 mx-auto rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center"><i data-lucide="plug" class="w-7 h-7"></i></div>
-      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard</h1>
+      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v5.0</h1>
       <p class="text-sm txt-muted">Enter your Google Apps Script Web App URL and secret PIN once. Stored only on this device—zero secrets in GitHub.</p>
       ${err ? `<div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs">${esc(err)}</div>` : ''}
       <button onclick="openSetupModal()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Configure Backend API</button>
     </div>`;
   lucide.createIcons();
+}
+
+/* ============================================================================
+   REUSABLE COMPONENTS: HSE BANNER & KPI CARD
+============================================================================ */
+function renderHseBanner() {
+  const k = DB.scheduleKpi || {};
+  if (!k.HSE_SafeDays && !k.HSE_SafeManHours) return '';
+  return `
+    <div class="card px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-l-4 border-l-emerald-500">
+      <div class="flex items-center gap-2 text-xs font-extrabold text-emerald-400 uppercase tracking-wide">
+        <i data-lucide="shield-check" class="w-4 h-4"></i> HSE Status
+      </div>
+      <div class="text-xs"><span class="font-extrabold text-emerald-400">${esc(k.HSE_SafeDays || '0')}</span> <span class="txt-muted">LTI-Free Days</span></div>
+      <div class="text-xs"><span class="font-bold">${fmtNum(k.HSE_SafeManHours)}</span> <span class="txt-muted">Safe Man-Hrs</span></div>
+      <div class="text-xs"><span class="font-bold">${fmtNum(k.HSE_WeekManHours)}</span> <span class="txt-muted">Last Wk Hrs</span></div>
+      <div class="text-xs"><span class="font-bold">${esc(k.HSE_Inductions || '0')}</span> <span class="txt-muted">Inductions</span></div>
+      <div class="text-xs"><span class="font-bold">${esc(k.HSE_Trainings || '0')}</span> <span class="txt-muted">Trainings</span></div>
+      <div class="text-xs"><span class="font-bold ${num(k.HSE_NearMisses)>0?'text-amber-400':''}">${esc(k.HSE_NearMisses || '0')}</span> <span class="txt-muted">Near Miss</span></div>
+      <div class="text-[11px] txt-muted ml-auto">Source: ${esc(k.LatestWorkbook || 'WPR')} (${esc(k.ReportingDate || '—')})</div>
+    </div>`;
+}
+
+function kpiCard(label, val, sub, deltaHtml, icon, color, onClick) {
+  const colors = {
+    blue: 'text-blue-400 bg-blue-500/15', cyan: 'text-cyan-400 bg-cyan-500/15',
+    emerald: 'text-emerald-400 bg-emerald-500/15', purple: 'text-purple-400 bg-purple-500/15',
+    amber: 'text-amber-400 bg-amber-500/15', rose: 'text-rose-400 bg-rose-500/15'
+  };
+  return `<div ${onClick ? `onclick="${onClick}"` : ''} class="card p-3.5 space-y-1.5 ${onClick ? 'cursor-pointer hover:border-blue-500 transition' : ''}">
+    <div class="flex items-center justify-between">
+      <span class="text-[11px] font-semibold txt-muted">${esc(label)}</span>
+      <span class="h-7 w-7 rounded-lg flex items-center justify-center ${colors[color] || colors.blue}"><i data-lucide="${icon}" class="w-3.5 h-3.5"></i></span>
+    </div>
+    <div class="flex items-baseline gap-2">
+      <span class="text-2xl font-extrabold tracking-tight">${esc(val)}</span>
+      ${deltaHtml || ''}
+    </div>
+    <div class="text-[11px] txt-muted truncate" title="${esc(sub)}">${esc(sub)}</div>
+  </div>`;
 }
 
 /* ============================================================================
@@ -441,6 +503,10 @@ function viewToday() {
   const latestEng = (DB.engineering || []).filter(e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE');
   const rrCount = latestEng.filter(e => /revise|reject/i.test(e.Status)).length;
   const inboxOpen = (DB.inbox || []).filter(x => !['TRUE','DISMISSED'].includes(String(x.Promoted || '').toUpperCase()));
+  const audits = DB.weeklyAudit || [];
+  const highAudits = audits.filter(a => /high/i.test(a.Severity));
+  const k = DB.scheduleKpi || {};
+  const subAge = k.SubconDataDate ? daysBetween(k.SubconDataDate, DB.today || todayIso()) : 0;
   const dayChecks = (DB.checks || []).filter(c => c.Date === d || /Gate pass not updated/i.test(c.Check));
 
   const delta = (cur, old) => {
@@ -449,21 +515,26 @@ function viewToday() {
     return `<span class="text-[11px] font-semibold ${diff > 0 ? 'text-emerald-400' : 'text-rose-400'}">${diff > 0 ? '+' : ''}${diff}</span>`;
   };
 
-  // Watchdog pills
+  // Smart Watchdog Alert Strip
   const alerts = [];
+  if (highAudits.length) alerts.push({ label: `${highAudits.length} High Audit Flags (incl. Billing/Schedule)`, color: 'rose', action: "setTab('engineering','audit')" });
+  if (subAge > 14) alerts.push({ label: `Masirah Schedule Stale (${subAge}d old — DD ${k.SubconDataDate})`, color: 'rose', action: "setTab('schedule')" });
   if (num(sum.DredgedTrips) > num(sum.DisposalLimit || 6)) alerts.push({ label: `Be'ah Cap Exceeded (${sum.DredgedTrips}/${sum.DisposalLimit||6})`, color: 'rose', action: "setTab('analytics')" });
-  if (num(sum.DisposalTrips) && num(sum.GateExcavated) && num(sum.DisposalTrips) !== num(sum.GateExcavated)) alerts.push({ label: `Disposal Mismatch: WR ${sum.DisposalTrips} vs Gate ${sum.GateExcavated}`, color: 'amber', action: "setTab('engineering')" });
-  if (rrCount) alerts.push({ label: `${rrCount} Submittals Revise & Resubmit`, color: 'rose', action: "setTab('engineering')" });
-  if (openConf.length) alerts.push({ label: `${openConf.length} Open Record Conflicts`, color: 'amber', action: "setTab('engineering')" });
-  dayChecks.slice(0, 2).forEach(c => alerts.push({ label: `${c.Check}: ${c.Detail}`, color: 'amber', action: "setTab('engineering')" }));
+  if (num(sum.DisposalTrips) && num(sum.GateExcavated) && num(sum.DisposalTrips) !== num(sum.GateExcavated)) alerts.push({ label: `Disposal Mismatch: WR ${sum.DisposalTrips} vs Gate ${sum.GateExcavated}`, color: 'amber', action: "setTab('engineering','audit')" });
+  if (rrCount) alerts.push({ label: `${rrCount} Latest Submittals R&R / Rejected`, color: 'rose', action: "setTab('engineering','radar')" });
+  if (openConf.length) alerts.push({ label: `${openConf.length} Open Record Conflicts`, color: 'amber', action: "setTab('engineering','conflicts')" });
+  dayChecks.slice(0, 2).forEach(c => alerts.push({ label: `${c.Check}: ${c.Detail}`, color: 'amber', action: "setTab('engineering','audit')" }));
 
   return `
+    ${renderHseBanner()}
+
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold tracking-tight">${fmtDateLong(d)}</h1>
-        <p class="text-xs txt-muted">Live snapshot from Site Records, Gate Pass, Engineering Logs & Follow-ups</p>
+        <p class="text-xs txt-muted">Daily Site Pulse · Overall Progress <b>${esc(k.ActualPct||'—')}%</b> (Impacted SPI <b>${esc(k.SPI_Imp||'—')}</b> · Delay <b>+${esc(k.DelayDays||'—')}d</b>)</p>
       </div>
       <div class="flex gap-2">
+        <button onclick="setTab('schedule')" class="no-print px-3 py-1.5 rounded-xl bg-blue-600/15 text-blue-400 border border-blue-500/30 text-xs font-semibold">Schedule & Future →</button>
         <button onclick="window.print()" class="no-print px-3 py-1.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="printer" class="w-3.5 h-3.5"></i>Print</button>
       </div>
     </div>
@@ -475,14 +546,14 @@ function viewToday() {
       </button>`).join('')}
     </div>` : ''}
 
-    <!-- 6 KPI CARDS -->
+    <!-- 6 SITE KPI CARDS -->
     <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-      ${kpiCard('Manpower Present', num(sum.TotalPresent), `Staff ${num(sum.StaffPresent)} · Workers ${num(sum.WorkersPresent)}`, delta(sum.TotalPresent, prev.TotalPresent), 'users', 'blue')}
+      ${kpiCard('Manpower Present', num(sum.TotalPresent), `Staff ${num(sum.StaffPresent)} · Workers ${num(sum.WorkersPresent)} · ${fmtNum(sum.PersonHours)}h`, delta(sum.TotalPresent, prev.TotalPresent), 'users', 'blue')}
       ${kpiCard('Subcon Hours', num(sum.SubconHours), 'Logged in Manpower tab', delta(sum.SubconHours, prev.SubconHours), 'clock', 'cyan')}
       ${kpiCard('Disposal Trips', num(sum.DisposalTrips), `Dredged ${num(sum.DredgedTrips)} / Cap ${num(sum.DisposalLimit||6)}`, '', 'truck', num(sum.DredgedTrips) > num(sum.DisposalLimit||6) ? 'rose' : 'emerald')}
-      ${kpiCard('Gate Movements', num(sum.GateEntries), `Excavated: ${num(sum.GateExcavated)}`, delta(sum.GateEntries, prev.GateEntries), 'shield-check', 'purple')}
+      ${kpiCard('Gate Movements', num(sum.GateEntries), `Excavated: ${num(sum.GateExcavated)} (incl. tipper plates)`, delta(sum.GateEntries, prev.GateEntries), 'shield-check', 'purple')}
       ${kpiCard('Open Follow-ups', openItems.length, `${openItems.filter(x=>x.Owner==='Mahmood').length} assigned to you`, '', 'check-circle-2', 'amber', "setTab('followups')")}
-      ${kpiCard('Open Conflicts', openConf.length, `${rrCount} R&R submittals`, '', 'git-compare', 'rose', "setTab('engineering')")}
+      ${kpiCard('Audit & Conflicts', openConf.length + audits.length, `${audits.length} audit flags · ${openConf.length} conflicts`, '', 'git-compare', 'rose', "setTab('engineering','audit')")}
     </div>
 
     <!-- DYNAMIC ACTIVE SITE PACKAGES -->
@@ -490,7 +561,7 @@ function viewToday() {
       <div class="flex items-center justify-between mb-3">
         <div>
           <h2 class="font-bold text-sm lg:text-base">Active Site Packages (${activePackages.length})</h2>
-          <p class="text-[11px] txt-muted">Auto-adapts from Activities_Master — completed packages hide here automatically</p>
+          <p class="text-[11px] txt-muted">Auto-synced from Work Record — completed packages archive automatically</p>
         </div>
         <button onclick="setTab('activities')" class="text-xs text-blue-400 font-semibold hover:underline">Manage all →</button>
       </div>
@@ -533,15 +604,15 @@ function viewToday() {
                 <td class="py-2.5 pr-3"><div class="font-semibold">${esc(a.Description || a.Activity)}</div><div class="text-[11px] txt-muted">${esc(a.Activity)}</div></td>
                 <td class="py-2.5 pr-3"><button onclick="openPartyDrawer('${esc(partyOf(a.DoneBy))}')" class="badge-party text-blue-400 hover:underline font-semibold">${esc(a.DoneBy || 'AHT')}</button></td>
                 <td class="py-2.5 pr-3 txt-muted">${esc(a.Location || '—')}</td>
-                <td class="py-2.5 pr-3 font-bold">${esc(a.Quantity || '—')} <span class="font-normal txt-muted">${esc(a.Unit)}</span></td>
-                <td class="py-2.5 txt-muted max-w-[200px]">${esc(a.Remarks || a.ConsultantRemarks || '—')}</td>
+                <td class="py-2.5 pr-3 font-bold whitespace-nowrap">${esc(a.Quantity || '—')} <span class="font-normal txt-muted">${esc(a.Unit)}</span></td>
+                <td class="py-2.5 txt-muted max-w-[220px]">${esc(a.Remarks || a.ConsultantRemarks || '—')}</td>
               </tr>`).join('')}
             </tbody>
           </table>
-        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No Work Record rows logged for ${esc(d)}. Try another date or hit Sync.</div>`}
+        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No Work Record rows logged for ${esc(d)}. Tap ‹ to check the previous day.</div>`}
       </div>
 
-      <!-- Right Stack: WhatsApp/CollaNote Inbox + Manpower Breakdown -->
+      <!-- Right Stack: Inbox + Manpower -->
       <div class="space-y-4">
         <div class="card p-4 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -559,20 +630,20 @@ function viewToday() {
                 <button onclick="promoteInboxItem('${esc(x.ID)}')" class="flex-1 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1">
                   <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> Promote
                 </button>
-                <button onclick="dismissInboxItem('${esc(x.ID)}')" class="px-3 py-1.5 rounded-lg card-sub hover:border-rose-400 txt-muted text-xs font-semibold">
-                  Dismiss
-                </button>
+                <button onclick="dismissInboxItem('${esc(x.ID)}')" class="px-3 py-1.5 rounded-lg card-sub hover:border-rose-400 txt-muted text-xs font-semibold">Dismiss</button>
               </div>
-            </div>
-          `).join('') : '<div class="text-xs txt-muted p-3 card-sub">Inbox clear — all highlights tracked!</div>'}
+            </div>`).join('') : '<div class="text-xs txt-muted p-3 card-sub">Inbox clear — all highlights triaged!</div>'}
         </div>
 
         <div class="card p-4 space-y-2.5">
-          <h2 class="font-bold text-sm">Manpower & Subcon Breakdown</h2>
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm">Manpower & Subcon Breakdown</h2>
+            <span class="text-[11px] txt-muted">${fmtNum(sum.PersonHours)} person-hrs</span>
+          </div>
           ${mans.length ? `<div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
             ${mans.map(m => `<div class="flex items-center justify-between text-xs py-1.5 border-b bdr last:border-0">
               <div><span class="font-semibold">${esc(m.Trade || m.Category)}</span> <span class="txt-muted text-[11px]">(${esc(m.Company)})</span></div>
-              <div class="font-bold">${num(m.SubconHours) > 0 ? `<span class="text-cyan-400">${num(m.SubconHours)} hrs</span>` : `${num(m.Present)} nos`}</div>
+              <div class="font-bold whitespace-nowrap">${num(m.SubconHours) > 0 ? `<span class="text-cyan-400">${num(m.SubconHours)} hrs</span>` : `${num(m.Present)} nos <span class="txt-muted font-normal">(${num(m.PersonHours)}h)</span>`}</div>
             </div>`).join('')}
           </div>` : `<div class="text-xs txt-muted p-3 card-sub">No manpower entries for ${esc(d)}.</div>`}
         </div>
@@ -606,27 +677,540 @@ function viewToday() {
   `;
 }
 
-function kpiCard(label, val, sub, deltaHtml, icon, color, onClick) {
-  const colors = {
-    blue: 'text-blue-400 bg-blue-500/15', cyan: 'text-cyan-400 bg-cyan-500/15',
-    emerald: 'text-emerald-400 bg-emerald-500/15', purple: 'text-purple-400 bg-purple-500/15',
-    amber: 'text-amber-400 bg-amber-500/15', rose: 'text-rose-400 bg-rose-500/15'
-  };
-  return `<div ${onClick ? `onclick="${onClick}"` : ''} class="card p-3.5 space-y-2 ${onClick ? 'cursor-pointer hover:border-blue-500 transition' : ''}">
-    <div class="flex items-center justify-between">
-      <span class="text-[11px] font-semibold txt-muted">${esc(label)}</span>
-      <span class="h-7 w-7 rounded-lg flex items-center justify-center ${colors[color] || colors.blue}"><i data-lucide="${icon}" class="w-3.5 h-3.5"></i></span>
+/* ============================================================================
+   VIEW 2: SCHEDULE, FORECASTING & COMMERCIAL/EVM (PMP CONTROL TOWER)
+============================================================================ */
+function viewSchedule() {
+  const k = DB.scheduleKpi || {};
+  const sc = DB.scheduleSCurve || [];
+  const wbs = DB.scheduleWbs || [];
+  const look = DB.scheduleLookahead || [];
+  const issues = DB.issues || [];
+
+  const bac = num(k.ContractValue || 8959425);
+  const actPct = num(k.ActualPct);
+  const blPct = num(k.PlanBLPct);
+  const impPct = num(k.PlanImpPct);
+  const varBL = +(actPct - blPct).toFixed(2);
+  const varImp = +(actPct - impPct).toFixed(2);
+
+  // Compute required monthly burn rate vs historical pace from live data
+  const repD = k.ReportingDate || DB.today || todayIso();
+  const remPct = Math.max(0, 100 - actPct);
+  const monthsToFc = k.ForecastFinish ? Math.max(1, daysBetween(repD, k.ForecastFinish) / 30.4375) : 15;
+  const monthsToBl = k.BLFinish ? Math.max(1, daysBetween(repD, k.BLFinish) / 30.4375) : 11;
+  const reqBurnFc = +(remPct / monthsToFc).toFixed(2);
+  const reqBurnBl = +(remPct / monthsToBl).toFixed(2);
+  const completedMonths = sc.filter(r => String(r.ActualMonthly || '').trim() !== '' && r.PeriodEnd < repD);
+  const histAvg = completedMonths.length ? +(completedMonths.reduce((a, r) => a + num(r.ActualMonthly), 0) / completedMonths.length).toFixed(2) : 1.01;
+  const subAge = k.SubconDataDate ? daysBetween(k.SubconDataDate, DB.today || todayIso()) : 0;
+
+  // EVM & Billing
+  const ev = bac * (actPct / 100);
+  const pvBl = bac * (blPct / 100);
+  const pvImp = bac * (impPct / 100);
+  const svBl = ev - pvBl;
+  const svImp = ev - pvImp;
+  const wd = num(k.WorkDoneAdv), cert = num(k.CertifiedCum), paid = num(k.PaidCum);
+  const wip = wd - cert, unpaid = cert - paid;
+
+  // Lookahead filtering
+  const lookFiltered = look.filter(r =>
+    (STATE.lookWin === 'All' || r.Window === STATE.lookWin) &&
+    (STATE.lookCat === 'All' || r.Category === STATE.lookCat) &&
+    (!STATE.search || JSON.stringify(r).toLowerCase().includes(STATE.search))
+  );
+
+  return `
+    ${renderHseBanner()}
+
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Schedule, Forecasting & PMP Control</h1>
+        <p class="text-xs txt-muted">Source: <b>${esc(k.LatestWorkbook || 'Weekly Dashboard')}</b> · Data Date <b>${esc(k.ReportingDate || '—')}</b> · Baseline vs. Impacted (RBL-R2-EOT)</p>
+      </div>
+      <div class="flex items-center gap-2">
+        ${subAge > 14 ? `<span class="px-3 py-1 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">Masirah XER Stale: ${subAge}d (DD ${esc(k.SubconDataDate)})</span>` : ''}
+      </div>
     </div>
-    <div class="flex items-baseline gap-2">
-      <span class="text-2xl font-extrabold tracking-tight">${esc(val)}</span>
-      ${deltaHtml || ''}
+
+    <!-- 6 SCHEDULE & FORECAST KPIs -->
+    <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      ${kpiCard('Actual Progress', `${actPct}%`, `BL ${blPct}% (${varBL}%) · Imp ${impPct}% (${varImp}%)`, '', 'trending-up', 'blue')}
+      ${kpiCard('SPI (Impacted)', esc(k.SPI_Imp || '—'), `Baseline SPI: ${esc(k.SPI_BL || '—')} · Wk: ${esc(k.WeekActual||'—')}% / ${esc(k.WeekPlanImp||'—')}%`, '', 'gauge', num(k.SPI_Imp) >= 0.9 ? 'emerald' : 'amber')}
+      ${kpiCard('Forecast Finish', esc(k.ForecastFinish || '—'), `Contract BL: ${esc(k.BLFinish || '—')}`, `<span class="text-xs font-bold text-rose-400">+${esc(k.DelayDays || '0')}d</span>`, 'calendar-x', 'rose')}
+      ${kpiCard('Time Elapsed', `${esc(k.TimeElapsedPct || '—')}%`, `BL Start: ${esc(k.BLStart || '—')}`, '', 'hourglass', 'purple')}
+      ${kpiCard('Req. Burn (Forecast)', `${reqBurnFc}%/mo`, `vs. ${histAvg}%/mo hist. (${histAvg ? (reqBurnFc/histAvg).toFixed(1) : '—'}× pace)`, '', 'flame', 'amber')}
+      ${kpiCard('Req. Burn (Contract)', `${reqBurnBl}%/mo`, `To recover ${esc(k.BLFinish || 'BL')} (${histAvg ? (reqBurnBl/histAvg).toFixed(1) : '—'}× pace)`, '', 'zap', 'rose')}
     </div>
-    <div class="text-[11px] txt-muted truncate">${esc(sub)}</div>
-  </div>`;
+
+    <!-- COMMERCIAL & EVM PANEL (PRIVACY-GATED BY COMMERCIAL TOGGLE) -->
+    ${STATE.commercial ? `
+    <div class="card p-4 border-l-4 border-l-emerald-500 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-extrabold text-sm lg:text-base flex items-center gap-2 text-emerald-400"><i data-lucide="landmark" class="w-4 h-4"></i> Commercial, Billing & Earned Value (EVM)</h2>
+          <p class="text-[11px] txt-muted">Contract BAC: <b>${fmtOmr(bac)}</b> · Source: ${esc(k.LatestWorkbook || 'WPR')} & Issue Register</p>
+        </div>
+        <button onclick="toggleCommercial()" class="px-2.5 py-1 rounded-lg card-sub text-xs font-semibold">Hide Commercial</button>
+      </div>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="card-sub p-3 space-y-1">
+          <div class="text-[11px] txt-muted">Earned Value (EV @ ${actPct}%)</div>
+          <div class="text-lg font-extrabold text-blue-400">${fmtOmr(ev)}</div>
+          <div class="text-[11px] txt-muted">SV vs Imp: <b class="text-amber-400">${fmtOmr(svImp)}</b> · vs BL: <b class="text-rose-400">${fmtOmr(svBl)}</b></div>
+        </div>
+        <div class="card-sub p-3 space-y-1">
+          <div class="text-[11px] txt-muted">Work Done + Advance</div>
+          <div class="text-lg font-extrabold">${fmtOmr(wd)}</div>
+          <div class="text-[11px] txt-muted">${bac ? (wd/bac*100).toFixed(1) : 0}% of Contract Value</div>
+        </div>
+        <div class="card-sub p-3 space-y-1">
+          <div class="text-[11px] txt-muted">Certified (incl. Advance)</div>
+          <div class="text-lg font-extrabold text-amber-400">${fmtOmr(cert)}</div>
+          <div class="text-[11px] txt-muted">Uncertified WIP: <b>${fmtOmr(wip)}</b></div>
+        </div>
+        <div class="card-sub p-3 space-y-1">
+          <div class="text-[11px] txt-muted">Paid (incl. Advance)</div>
+          <div class="text-lg font-extrabold text-emerald-400">${fmtOmr(paid)}</div>
+          <div class="text-[11px] txt-muted">Certified-Unpaid: <b>${fmtOmr(unpaid)}</b></div>
+        </div>
+      </div>
+
+      ${issues.length ? `
+      <div class="space-y-2">
+        <h3 class="text-xs font-bold uppercase txt-muted">EOT & Employer-Risk Delay Register (${issues.length} events · Source: Site Record Issue Register)</h3>
+        <div class="overflow-x-auto max-h-56 overflow-y-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bdr txt-muted text-left"><th class="py-1.5 pr-3">SN</th><th class="py-1.5 pr-3">Delay / Claim Event</th><th class="py-1.5 pr-3">Notified</th><th class="py-1.5 pr-3">Status</th><th class="py-1.5">Contractual / Schedule Impact</th></tr></thead>
+            <tbody class="divide-y bdr">
+              ${issues.map(is => `<tr>
+                <td class="py-2 pr-3 font-mono font-bold">${esc(is.SN)}</td>
+                <td class="py-2 pr-3 font-semibold">${esc(is.Issue)}</td>
+                <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(is.Notified)}</td>
+                <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(is.Status)}">${esc(is.Status)}</span></td>
+                <td class="py-2 txt-muted">${esc(is.Remarks)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>` : ''}
+    </div>` : `
+    <div class="card px-4 py-3 flex items-center justify-between gap-3 border-dashed">
+      <div class="flex items-center gap-2.5 text-xs txt-muted">
+        <i data-lucide="lock" class="w-4 h-4"></i>
+        <span><b>Commercial, Billing (IPC), EVM & EOT Claims</b> are hidden for site walks and subcontractor meetings.</span>
+      </div>
+      <button onclick="toggleCommercial()" class="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 text-xs font-bold hover:bg-emerald-600/30">Unlock Commercial</button>
+    </div>`}
+
+    <!-- S-CURVE CHART -->
+    <div class="card p-4 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-sm lg:text-base">Baseline vs. Impacted (EOT2) vs. Actual Progress S-Curve</h2>
+          <p class="text-[11px] txt-muted">Cumulative % lines (left axis) & Monthly % burn bars (right axis) — notice the Dec-26 / Mar-27 acceleration cliff</p>
+        </div>
+      </div>
+      <div class="h-72"><canvas id="chartSCurve"></canvas></div>
+    </div>
+
+    <!-- WBS VARIANCE TABLE -->
+    <div class="card p-4 space-y-3">
+      <h2 class="font-bold text-sm lg:text-base">Major WBS Packages — Baseline vs. Impacted Variance</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left">
+            <th class="py-2 pr-3">Milestone / WBS</th><th class="py-2 pr-3">BL Finish</th><th class="py-2 pr-3">Act / Fcst Start</th><th class="py-2 pr-3">Forecast Finish</th><th class="py-2 pr-3 text-right">BL Plan</th><th class="py-2 pr-3 text-right">Imp Plan</th><th class="py-2 pr-3 text-right">Actual</th><th class="py-2 pr-3 text-right">Var (BL)</th><th class="py-2 text-right">Var (Imp)</th>
+          </tr></thead>
+          <tbody class="divide-y bdr">
+            ${wbs.map(w => {
+              const lvl = num(w.Level) > 0;
+              const vi = num(w.VarImp);
+              return `<tr class="${lvl ? 'txt-muted' : 'font-semibold'}">
+                <td class="py-2 pr-3 ${lvl ? 'pl-5' : ''}">${lvl ? '↳ ' : ''}${esc(w.Milestone)}</td>
+                <td class="py-2 pr-3 whitespace-nowrap">${esc(w.BLFinish || '—')}</td>
+                <td class="py-2 pr-3 whitespace-nowrap">${esc(w.ActStart || '—')}</td>
+                <td class="py-2 pr-3 whitespace-nowrap font-semibold">${esc(w.FcFinish || '—')}</td>
+                <td class="py-2 pr-3 text-right">${num(w.PlanPct).toFixed(2)}%</td>
+                <td class="py-2 pr-3 text-right">${num(w.ImpPlanPct).toFixed(2)}%</td>
+                <td class="py-2 pr-3 text-right font-bold text-blue-400">${num(w.ActualPct).toFixed(2)}%</td>
+                <td class="py-2 pr-3 text-right ${num(w.VarBL)<0?'text-rose-400':'text-emerald-400'}">${num(w.VarBL)>0?'+':''}${num(w.VarBL).toFixed(1)}%</td>
+                <td class="py-2 text-right font-bold ${vi<0?'text-rose-400':(vi>0?'text-emerald-400':'txt-muted')}">${vi>0?'+':''}${vi.toFixed(1)}%</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 30 / 60 / 90 DAY FUTURE LOOKAHEAD -->
+    <div class="card p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-sm lg:text-base">30 / 60 / 90-Day Future Lookahead (${lookFiltered.length} activities)</h2>
+          <p class="text-[11px] txt-muted">Live from Impacted EOT2 & Masirah MSQ-M1 — highlights overdue milestones, upcoming gates & critical float</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${['All','Overdue','Next 30d','31-60d','61-90d'].map(w => `<button onclick="STATE.lookWin='${w}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.lookWin===w?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${w}</button>`).join('')}
+          <select onchange="STATE.lookCat=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
+            ${['All','Construction','Procurement','Engineering','Subcon Marine'].map(c => `<option value="${c}" ${STATE.lookCat===c?'selected':''}>${c}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      ${lookFiltered.length ? `
+      <div class="overflow-x-auto max-h-[440px] overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left">
+            <th class="py-2 pr-3">Window</th><th class="py-2 pr-3">Category</th><th class="py-2 pr-3">Activity ID & Name</th><th class="py-2 pr-3">Start</th><th class="py-2 pr-3">Finish</th><th class="py-2 pr-3">Float</th><th class="py-2">Status</th>
+          </tr></thead>
+          <tbody class="divide-y bdr">
+            ${lookFiltered.slice(0, 150).map(r => `<tr>
+              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(r.Window)}">${esc(r.Window)}</span></td>
+              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold text-[10px]">${esc(r.Category)}</span></td>
+              <td class="py-2 pr-3"><div class="font-semibold">${esc(r.Name)}</div><div class="text-[10px] font-mono txt-muted">${esc(r.ActivityID)} · ${esc(r.Source)}</div></td>
+              <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(r.Start || '—')}</td>
+              <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(r.Finish || '—')}</td>
+              <td class="py-2 pr-3 font-bold ${r.TotalFloat!=='' && num(r.TotalFloat)<=14?'text-rose-400':'txt-muted'}">${r.TotalFloat!==''?esc(r.TotalFloat)+'d':'—'}</td>
+              <td class="py-2"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${badgeClass(r.Status)}">${esc(r.Status)}</span></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">Run <b>Sync</b> (with Drive API enabled) to populate live 30/60/90-day lookahead from Junaid's latest weekly workbook.</div>`}
+    </div>
+  `;
+}
+
+function mountSCurveChart() {
+  if (CHARTS.sc) { CHARTS.sc.destroy(); delete CHARTS.sc; }
+  const c = document.getElementById('chartSCurve');
+  if (!c || !DB || !(DB.scheduleSCurve || []).length) return;
+  const rows = DB.scheduleSCurve;
+  const isSun = document.documentElement.classList.contains('sunlight');
+  const gridColor = isSun ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.12)';
+  const tickColor = isSun ? '#475569' : '#94a3b8';
+
+  CHARTS.sc = new Chart(c, {
+    type: 'line',
+    data: {
+      labels: rows.map(r => r.Month),
+      datasets: [
+        { label: 'Cum. Baseline Plan %', data: rows.map(r => r.CumPlanBL !== '' ? num(r.CumPlanBL) : null), borderColor: '#64748b', borderDash: [5,4], pointRadius: 2, tension: 0.25, yAxisID: 'y' },
+        { label: 'Cum. Impacted EOT2 %', data: rows.map(r => r.CumImpPlan !== '' ? num(r.CumImpPlan) : null), borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.08)', pointRadius: 2, tension: 0.25, yAxisID: 'y' },
+        { label: 'Cum. Actual %', data: rows.map(r => String(r.CumActual || '').trim() !== '' ? num(r.CumActual) : null), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.18)', borderWidth: 3, pointRadius: 3, tension: 0.25, spanGaps: false, yAxisID: 'y' },
+        { label: 'Monthly Impacted Burn %', data: rows.map(r => r.ImpMonthly !== '' ? num(r.ImpMonthly) : null), type: 'bar', backgroundColor: 'rgba(245,158,11,0.22)', borderRadius: 3, yAxisID: 'y1' },
+        { label: 'Monthly Actual Burn %', data: rows.map(r => String(r.ActualMonthly || '').trim() !== '' ? num(r.ActualMonthly) : null), type: 'bar', backgroundColor: 'rgba(16,185,129,0.65)', borderRadius: 3, yAxisID: 'y1' }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: tickColor, font: { size: 10 } } },
+        y: { min: 0, max: 100, grid: { color: gridColor }, ticks: { color: tickColor, callback: v => v + '%', font: { size: 10 } } },
+        y1: { position: 'right', min: 0, max: 12, grid: { drawOnChartArea: false }, ticks: { color: '#10b981', callback: v => v + '%/m', font: { size: 10 } } }
+      }
+    }
+  });
 }
 
 /* ============================================================================
-   VIEW 2: ACTIVITIES (AUTO-ADAPTING LIFECYCLE)
+   VIEW 3: PROCUREMENT CONTROL (PENDING VS TO RAISE VS LONG-LEAD GATES)
+============================================================================ */
+function viewProcurement() {
+  const all = DB.procurement || [];
+  const lookProc = (DB.scheduleLookahead || []).filter(r => r.Category === 'Procurement' && ['Overdue','Next 30d','31-60d'].includes(r.Window));
+
+  const cntPending = all.filter(p => p.ActionBucket === 'Pending with Procurement').length;
+  const cntMas = all.filter(p => p.ActionBucket === 'MAS-Blocking MR').length;
+  const cntRaise = all.filter(p => p.ActionBucket === 'To Raise / Expedite').length;
+  const cntDeliv = all.filter(p => p.ActionBucket === 'PO Issued / Pending Delivery').length;
+  const cntClosed = all.filter(p => /closed|awarded|delivered/i.test(p.ActionBucket) && p.ActionBucket !== 'PO Issued / Pending Delivery').length;
+
+  const cats = ['All', ...new Set(all.map(p => p.Category).filter(Boolean))];
+  const types = ['All', ...new Set(all.map(p => p.SourceType).filter(Boolean))];
+  const filtered = all.filter(p => {
+    const bOk = STATE.procBucket === 'All' ? true
+              : STATE.procBucket === 'Actionable' ? !['Awarded / Closed','Delivered / Closed'].includes(p.ActionBucket)
+              : p.ActionBucket === STATE.procBucket;
+    return bOk &&
+      (STATE.procCat === 'All' || p.Category === STATE.procCat) &&
+      (STATE.procType === 'All' || p.SourceType === STATE.procType) &&
+      (!STATE.search || JSON.stringify(p).toLowerCase().includes(STATE.search));
+  }).sort((a,b) => num(b.AgingDays) - num(a.AgingDays));
+
+  return `
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Procurement Control & Long-Lead Radar</h1>
+        <p class="text-xs txt-muted">Live from <b>1206 - Procurement Track</b> (XPE MRs, Work Packages, MAS Float) + Impacted Schedule PO/LOI Gates</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      ${kpiCard('To Raise / Expedite', cntRaise, 'Critical / <=10d float MAS items', '', 'alert-octagon', 'rose', "STATE.procBucket='To Raise / Expedite';render()")}
+      ${kpiCard('MAS-Blocking MRs', cntMas, 'Open MRs tagged for MAS submission', '', 'file-warning', 'amber', "STATE.procBucket='MAS-Blocking MR';render()")}
+      ${kpiCard('Pending Procurement', cntPending, 'Open MRs & Work Packages (no PO)', '', 'shopping-cart', 'blue', "STATE.procBucket='Pending with Procurement';render()")}
+      ${kpiCard('PO Issued / In Transit', cntDeliv, 'PO placed, awaiting site GRN', '', 'truck', 'cyan', "STATE.procBucket='PO Issued / Pending Delivery';render()")}
+      ${kpiCard('Awarded / Delivered', cntClosed, 'Closed WPs & completed MRs', '', 'check-circle-2', 'emerald', "STATE.procBucket='Delivered / Closed';render()")}
+    </div>
+
+    <!-- NEXT 30-60 DAY SCHEDULE PO/LOI GATES -->
+    ${lookProc.length ? `
+    <div class="card p-4 space-y-2.5 border-l-4 border-l-amber-500">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-sm">Upcoming Long-Lead POs / LOIs Due (Overdue & Next 60 Days — ${lookProc.length} items)</h2>
+          <p class="text-[11px] txt-muted">Pulled directly from Impacted Programme (MTRSQ RBL-R2-EOT) — raise MRs/POs ahead of these gates</p>
+        </div>
+      </div>
+      <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+        ${lookProc.slice(0, 30).map(p => `<div class="card-sub p-2.5 flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="font-semibold truncate" title="${esc(p.Name)}">${esc(p.Name)}</div>
+            <div class="text-[10px] txt-muted font-mono">${esc(p.ActivityID)} · ${esc(p.Start)} → ${esc(p.Finish)}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(p.Window)}">${esc(p.Window)}</span>
+            <button onclick="raiseProcFollowup(${JSON.stringify(p.Name).replace(/"/g,'&quot;')}, ${JSON.stringify(p.ActivityID).replace(/"/g,'&quot;')})" class="px-2 py-1 rounded-lg bg-blue-600/20 text-blue-400 text-[10px] font-bold hover:bg-blue-600/30">+ Chase</button>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>` : ''}
+
+    <!-- MAIN PROCUREMENT REGISTER -->
+    <div class="card p-4 space-y-3">
+      <div class="flex flex-wrap gap-1.5 items-center">
+        ${['Actionable','To Raise / Expedite','MAS-Blocking MR','Pending with Procurement','PO Issued / Pending Delivery','Awarded / Closed','Delivered / Closed','All'].map(b => `
+          <button onclick="STATE.procBucket='${b}';render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${STATE.procBucket===b?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${b}</button>
+        `).join('')}
+        <select onchange="STATE.procType=this.value;render()" class="ml-auto px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
+          ${types.map(t => `<option value="${esc(t)}" ${STATE.procType===t?'selected':''}>Type: ${esc(t)}</option>`).join('')}
+        </select>
+        <select onchange="STATE.procCat=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
+          ${cats.map(c => `<option value="${esc(c)}" ${STATE.procCat===c?'selected':''}>Cat: ${esc(c)}</option>`).join('')}
+        </select>
+      </div>
+
+      ${filtered.length ? `
+      <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left">
+            <th class="py-2 pr-3">Bucket</th><th class="py-2 pr-3">Type & Ref</th><th class="py-2 pr-3">Item / Package</th><th class="py-2 pr-3">Date</th><th class="py-2 pr-3">PO / Bal / GRN</th><th class="py-2 pr-3">Age / Float</th><th class="py-2 text-right">Action</th>
+          </tr></thead>
+          <tbody class="divide-y bdr">
+            ${filtered.slice(0, 150).map(p => `<tr>
+              <td class="py-2.5 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(p.ActionBucket)}">${esc(p.ActionBucket)}</span></td>
+              <td class="py-2.5 pr-3 whitespace-nowrap"><div class="font-mono font-bold">${esc(p.Ref)}</div><div class="text-[10px] txt-muted">${esc(p.SourceType)} · ${esc(p.Category)}</div></td>
+              <td class="py-2.5 pr-3 max-w-md"><div class="font-semibold">${esc(p.Description)}</div>${p.Remarks ? `<div class="text-[11px] txt-muted truncate max-w-md" title="${esc(p.Remarks)}">${esc(p.Remarks)}</div>` : ''}</td>
+              <td class="py-2.5 pr-3 whitespace-nowrap txt-muted">${esc(p.Date || '—')}</td>
+              <td class="py-2.5 pr-3 whitespace-nowrap txt-muted">PO ${num(p.PO_Qty)} · Bal <b>${num(p.Balance_Qty)}</b> · GRN ${num(p.GRN_Qty)}</td>
+              <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${p.SourceType==='MAS-Float'?(num(p.AgingDays)<=0?'text-rose-400':'text-amber-400'):(num(p.AgingDays)>30?'text-rose-400':'')}">${p.SourceType==='MAS-Float' ? (esc(p.AgingDays)+'d float') : (num(p.AgingDays)+'d')}</td>
+              <td class="py-2.5 text-right shrink-0">
+                <button onclick="raiseProcFollowup(${JSON.stringify(p.Description).replace(/"/g,'&quot;')}, ${JSON.stringify(p.Ref).replace(/"/g,'&quot;')})" class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 text-[11px] font-bold">+ Follow-up</button>
+              </td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No procurement records match this filter. Hit <b>Sync</b> if Procurement_Tracker has not synced yet.</div>`}
+    </div>
+  `;
+}
+
+function raiseProcFollowup(desc, ref) {
+  openQuickAdd('followup');
+  setTimeout(() => {
+    const t = document.getElementById('qaItem');
+    const o = document.getElementById('qaOwner');
+    if (t) t.value = `Procurement chase (${ref}): ${desc}`;
+    if (o) o.value = 'Saravana';
+  }, 30);
+}
+
+/* ============================================================================
+   VIEW 4: ENGINEERING RADAR, QA/QC REGISTER, CONFLICTS & WEEKLY AUDIT
+============================================================================ */
+function viewEngineering() {
+  const engAll = DB.engineering || [];
+  const eng = STATE.engLatestOnly ? engAll.filter(e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE') : engAll;
+  const qaqc = DB.qaqc || [];
+  const confs = DB.conflicts || [];
+  const audits = DB.weeklyAudit || [];
+  const checks = DB.checks || [];
+
+  const subTabs = [
+    { id: 'radar', label: `Submittals Radar (${eng.length})` },
+    { id: 'qaqc', label: `QA/QC — IR / NCR / HSE (${qaqc.length})` },
+    { id: 'conflicts', label: `Record Conflicts (${confs.filter(c=>c.Status!=='Settled').length} open)` },
+    { id: 'audit', label: `Weekly Audit & Data Flags (${audits.length + checks.length})` }
+  ];
+
+  let body = '';
+  if (STATE.engSubTab === 'radar') {
+    const types = ['All', ...new Set(engAll.map(e => e.Type).filter(Boolean))];
+    const filtered = eng.filter(e =>
+      (STATE.engType === 'All' || e.Type === STATE.engType) &&
+      (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.Status) : !isBottleneckStatus(e.Status))) &&
+      (!STATE.search || JSON.stringify(e).toLowerCase().includes(STATE.search))
+    ).sort((a,b) => num(b.AgingDays) - num(a.AgingDays));
+
+    const k = DB.scheduleKpi || {};
+    body = `
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-extrabold text-base">Engineering Submittals Radar (8 Live Drive Logs)</h2>
+            <p class="text-xs txt-muted">MS, Civil/MEP MAS, Civil/MEP Shop Drawings, MEP PQD, Other Submittals & TQ ${k.Eng_Submittal_Summary ? `· WPR: <b>${esc(k.Eng_Submittal_Summary)}</b>` : ''}</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="STATE.engLatestOnly=!STATE.engLatestOnly;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engLatestOnly?'bg-emerald-600/20 text-emerald-400 border-emerald-500/30':'card-sub txt-muted'}">${STATE.engLatestOnly?'Latest Rev Only':'All Revisions'}</button>
+            ${['Bottlenecks','Closed','All'].map(f => `<button onclick="STATE.engFilter='${f}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f}</button>`).join('')}
+            <select onchange="STATE.engType=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
+              ${types.map(t => `<option value="${esc(t)}" ${STATE.engType===t?'selected':''}>${esc(t)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        ${filtered.length ? `<div class="overflow-x-auto max-h-[540px] overflow-y-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bdr txt-muted text-left">
+              <th class="py-2 pr-3">Type</th><th class="py-2 pr-3">Reference</th><th class="py-2 pr-3">Title</th><th class="py-2 pr-3">Submitted</th><th class="py-2 pr-3">Status</th><th class="py-2 pr-3">Aging</th><th class="py-2">File</th>
+            </tr></thead>
+            <tbody class="divide-y bdr">
+              ${filtered.slice(0, 180).map(e => `<tr>
+                <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-bold text-[10px]">${esc(e.Type)}</span></td>
+                <td class="py-2 pr-3 font-mono font-semibold whitespace-nowrap">${esc(e.Ref)}</td>
+                <td class="py-2 pr-3 max-w-md">${esc(e.Title)}</td>
+                <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(e.SubmittedDate || '—')}</td>
+                <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${badgeClass(e.Status)}">${esc(e.Status)}</span></td>
+                <td class="py-2 pr-3 font-bold ${num(e.AgingDays)>14 && isBottleneckStatus(e.Status)?'text-rose-400':''}">${num(e.AgingDays)}d</td>
+                <td class="py-2">${e.DriveLink ? `<a href="${esc(e.DriveLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No submittals match this filter.</div>`}
+      </div>`;
+  } else if (STATE.engSubTab === 'qaqc') {
+    const qTypes = ['All', ...new Set(qaqc.map(q => q.Type).filter(Boolean))];
+    const qFilt = qaqc.filter(q => (STATE.qaType === 'All' || q.Type === STATE.qaType) && (!STATE.search || JSON.stringify(q).toLowerCase().includes(STATE.search)));
+    body = `
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-extrabold text-base">QA/QC & HSE Register (Civil IR, MEP IR, NCR, HSE Submittals)</h2>
+            <p class="text-xs txt-muted">Direct read-only sync from Team Drive IR, NCR & HSE logs</p>
+          </div>
+          <div class="flex gap-1.5">
+            ${qTypes.map(t => `<button onclick="STATE.qaType='${t}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.qaType===t?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${esc(t)}</button>`).join('')}
+          </div>
+        </div>
+        ${qFilt.length ? `<div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bdr txt-muted text-left">
+              <th class="py-2 pr-3">Type</th><th class="py-2 pr-3">Ref</th><th class="py-2 pr-3">Date</th><th class="py-2 pr-3">Description & Location</th><th class="py-2 pr-3">Status / Code</th><th class="py-2 pr-3">Received</th><th class="py-2">File</th>
+            </tr></thead>
+            <tbody class="divide-y bdr">
+              ${qFilt.map(q => `<tr>
+                <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-bold text-[10px]">${esc(q.Type)}</span></td>
+                <td class="py-2 pr-3 font-mono font-semibold whitespace-nowrap">${esc(q.Ref)}</td>
+                <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(q.Date || '—')}</td>
+                <td class="py-2 pr-3 max-w-md"><div class="font-semibold">${esc(q.Description)}</div><div class="text-[10px] txt-muted">${esc(q.Location)}</div></td>
+                <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(q.Status)}">${esc(q.Status)}</span> ${q.Code ? `<span class="ml-1 font-mono font-bold text-[10px]">(${esc(q.Code)})</span>` : ''}</td>
+                <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(q.ReceivedDate || '—')}</td>
+                <td class="py-2">${q.DriveLink ? `<a href="${esc(q.DriveLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">Hit <b>Sync</b> to populate Civil IR, MEP IR, NCR & HSE logs.</div>`}
+      </div>`;
+  } else if (STATE.engSubTab === 'conflicts') {
+    const cf = confs.filter(c => !STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search));
+    body = `
+      <div class="card p-4 space-y-3">
+        <div>
+          <h2 class="font-extrabold text-base">Record Conflicts (${cf.filter(c=>c.Status!=='Settled').length} Open)</h2>
+          <p class="text-xs txt-muted">Tap Mark Settled directly here to close a conflict in Google Sheets</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bdr txt-muted text-left">
+              <th class="py-2 pr-3">ID & Topic</th><th class="py-2 pr-3">Record A</th><th class="py-2 pr-3">Record B</th><th class="py-2 pr-3">Sources</th><th class="py-2 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y bdr">
+              ${cf.map(c => {
+                const settled = c.Status === 'Settled';
+                return `<tr class="${settled ? 'opacity-55' : ''}">
+                  <td class="py-2.5 pr-3 font-bold">${esc(c.ID)} · ${esc(c.Topic)}</td>
+                  <td class="py-2.5 pr-3">${esc(c['One record says'])}</td>
+                  <td class="py-2.5 pr-3">${esc(c['Other record says'])}</td>
+                  <td class="py-2.5 pr-3 txt-muted">${esc(c.Sources)}</td>
+                  <td class="py-2.5 text-right shrink-0">
+                    ${settled
+                      ? `<button onclick="setConflictStatus('${esc(c.ID)}', false)" class="px-2.5 py-1.5 rounded-lg card-sub text-[11px] font-semibold">Settled (Reopen)</button>`
+                      : `<button onclick="setConflictStatus('${esc(c.ID)}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 text-[11px] font-bold">Mark Settled</button>`}
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  } else {
+    body = `
+      <div class="space-y-4">
+        <div class="card p-4 space-y-3 border-l-4 border-l-rose-500">
+          <div>
+            <h2 class="font-extrabold text-base">Weekly File & Cross-Log Integrity Audit (${audits.length} flags)</h2>
+            <p class="text-xs txt-muted">Automatically flags drops in billing/progress, altered history, inverted dates, stale subcontractor schedules & missing log entries</p>
+          </div>
+          ${audits.length ? `<div class="overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead><tr class="border-b bdr txt-muted text-left">
+                <th class="py-2 pr-3">Severity</th><th class="py-2 pr-3">Category</th><th class="py-2 pr-3">Finding</th><th class="py-2 pr-3">Previous / Expected</th><th class="py-2 pr-3">Current</th><th class="py-2">Source</th>
+              </tr></thead>
+              <tbody class="divide-y bdr">
+                ${audits.map(a => `<tr>
+                  <td class="py-2.5 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(a.Severity)}">${esc(a.Severity)}</span></td>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">${esc(a.Category)}</td>
+                  <td class="py-2.5 pr-3 font-medium">${esc(a.Finding)}</td>
+                  <td class="py-2.5 pr-3 txt-muted whitespace-nowrap">${esc(a.PrevValue || '—')}</td>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">${esc(a.CurrValue || '—')}</td>
+                  <td class="py-2.5 txt-muted">${esc(a.Source)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : `<div class="p-4 text-xs txt-muted card-sub">No weekly audit anomalies flagged.</div>`}
+        </div>
+
+        <div class="card p-4 space-y-3">
+          <h2 class="font-bold text-sm">Daily AutoChecks (${checks.length})</h2>
+          <div class="overflow-x-auto max-h-80 overflow-y-auto">
+            <table class="w-full text-xs">
+              <thead><tr class="border-b bdr txt-muted text-left"><th class="py-2 pr-3">Date</th><th class="py-2 pr-3">Check</th><th class="py-2 pr-3">Detail</th><th class="py-2">Source</th></tr></thead>
+              <tbody class="divide-y bdr">
+                ${checks.map(c => `<tr>
+                  <td class="py-2 pr-3 whitespace-nowrap font-mono">${esc(c.Date)}</td>
+                  <td class="py-2 pr-3 font-semibold">${esc(c.Check)}</td>
+                  <td class="py-2 pr-3 txt-muted">${esc(c.Detail)}</td>
+                  <td class="py-2 txt-muted">${esc(c.Source)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  return `
+    <div class="flex flex-wrap gap-2">
+      ${subTabs.map(t => `<button onclick="STATE.engSubTab='${t.id}';render()" class="px-3.5 py-2 rounded-xl text-xs font-bold border ${STATE.engSubTab===t.id?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${esc(t.label)}</button>`).join('')}
+    </div>
+    ${body}
+  `;
+}
+
+/* ============================================================================
+   VIEW 5: ACTIVITIES (AUTO-ADAPTING LIFECYCLE)
 ============================================================================ */
 function viewActivities() {
   const all = DB.activitiesMaster || [];
@@ -692,7 +1276,7 @@ function viewActivities() {
 }
 
 /* ============================================================================
-   VIEW 3: FOLLOW-UPS & REMINDERS (READ/WRITE TO `Items`)
+   VIEW 6: FOLLOW-UPS & REMINDERS (READ/WRITE TO `Items`)
 ============================================================================ */
 function viewFollowups() {
   const all = DB.items || [];
@@ -707,7 +1291,7 @@ function viewFollowups() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Follow-ups & Team Reminders</h1>
-        <p class="text-xs txt-muted">1-tap Done or Snooze writes straight back to your Google Sheet & syncs with Claude's briefs</p>
+        <p class="text-xs txt-muted">1-tap Done or Snooze writes straight back to your Google Sheet (new items use APP-1 IDs)</p>
       </div>
       <button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
         <i data-lucide="plus" class="w-4 h-4"></i> Add Follow-up
@@ -759,7 +1343,7 @@ function viewFollowups() {
 }
 
 /* ============================================================================
-   VIEW 4: MEETINGS
+   VIEW 7: MEETINGS
 ============================================================================ */
 function viewMeetings() {
   const list = (DB.meetings || []).filter(m => !STATE.search || JSON.stringify(m).toLowerCase().includes(STATE.search));
@@ -810,95 +1394,7 @@ function viewMeetings() {
 }
 
 /* ============================================================================
-   VIEW 5: ENGINEERING RADAR & RECORD CONFLICTS
-============================================================================ */
-function viewEngineering() {
-  const engAll = DB.engineering || [];
-  const eng = STATE.engLatestOnly ? engAll.filter(e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE') : engAll;
-  const types = ['All', ...new Set(engAll.map(e => e.Type).filter(Boolean))];
-  const engFiltered = eng.filter(e =>
-    (STATE.engType === 'All' || e.Type === STATE.engType) &&
-    (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.Status) : !isBottleneckStatus(e.Status))) &&
-    (!STATE.search || JSON.stringify(e).toLowerCase().includes(STATE.search))
-  ).sort((a,b) => num(b.AgingDays) - num(a.AgingDays));
-
-  const confs = (DB.conflicts || []).filter(c => !STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search));
-
-  return `
-    <div class="space-y-5">
-      <!-- CONFLICTS REGISTER -->
-      <div class="card p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-extrabold text-base lg:text-lg">Record Conflicts (${confs.filter(c=>c.Status!=='Settled').length} Open)</h2>
-            <p class="text-xs txt-muted">Tap Mark Settled directly here to close a conflict in Google Sheets</p>
-          </div>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs">
-            <thead><tr class="border-b bdr txt-muted text-left">
-              <th class="py-2 pr-3">ID & Topic</th><th class="py-2 pr-3">Record A</th><th class="py-2 pr-3">Record B</th><th class="py-2 pr-3">Sources</th><th class="py-2 text-right">Action</th>
-            </tr></thead>
-            <tbody class="divide-y bdr">
-              ${confs.map(c => {
-                const settled = c.Status === 'Settled';
-                return `<tr class="${settled ? 'opacity-55' : ''}">
-                  <td class="py-2.5 pr-3 font-bold">${esc(c.ID)} · ${esc(c.Topic)}</td>
-                  <td class="py-2.5 pr-3">${esc(c['One record says'])}</td>
-                  <td class="py-2.5 pr-3">${esc(c['Other record says'])}</td>
-                  <td class="py-2.5 pr-3 txt-muted">${esc(c.Sources)}</td>
-                  <td class="py-2.5 text-right shrink-0">
-                    ${settled
-                      ? `<button onclick="setConflictStatus('${esc(c.ID)}', false)" class="px-2.5 py-1.5 rounded-lg card-sub text-[11px] font-semibold">Settled (Reopen)</button>`
-                      : `<button onclick="setConflictStatus('${esc(c.ID)}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 text-[11px] font-bold">Mark Settled</button>`}
-                  </td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- ENGINEERING SUBMITTALS RADAR -->
-      <div class="card p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-extrabold text-base lg:text-lg">Engineering Submittals Radar (${eng.length} synced)</h2>
-            <p class="text-xs txt-muted">Auto-synced from MS Log, MAS Civil, MAS MEP & TQ Register — sorted by longest aging</p>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button onclick="STATE.engLatestOnly=!STATE.engLatestOnly;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engLatestOnly?'bg-emerald-600/20 text-emerald-400 border-emerald-500/30':'card-sub txt-muted'}">${STATE.engLatestOnly?'Latest Rev Only':'All Revisions'}</button>
-            ${['Bottlenecks','Closed','All'].map(f => `<button onclick="STATE.engFilter='${f}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f}</button>`).join('')}
-            <select onchange="STATE.engType=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
-              ${types.map(t => `<option value="${esc(t)}" ${STATE.engType===t?'selected':''}>${esc(t)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        ${engFiltered.length ? `<div class="overflow-x-auto max-h-[480px] overflow-y-auto">
-          <table class="w-full text-xs">
-            <thead><tr class="border-b bdr txt-muted text-left">
-              <th class="py-2 pr-3">Type</th><th class="py-2 pr-3">Reference</th><th class="py-2 pr-3">Title</th><th class="py-2 pr-3">Submitted</th><th class="py-2 pr-3">Status</th><th class="py-2 pr-3">Aging</th><th class="py-2">File</th>
-            </tr></thead>
-            <tbody class="divide-y bdr">
-              ${engFiltered.slice(0, 120).map(e => `<tr>
-                <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-bold text-[10px]">${esc(e.Type)}</span></td>
-                <td class="py-2 pr-3 font-mono font-semibold whitespace-nowrap">${esc(e.Ref)}</td>
-                <td class="py-2 pr-3 max-w-md">${esc(e.Title)}</td>
-                <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(e.SubmittedDate || '—')}</td>
-                <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${badgeClass(e.Status)}">${esc(e.Status)}</span></td>
-                <td class="py-2 pr-3 font-bold ${num(e.AgingDays)>14 && isBottleneckStatus(e.Status)?'text-rose-400':''}">${num(e.AgingDays)}d</td>
-                <td class="py-2">${e.DriveLink ? `<a href="${esc(e.DriveLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
-              </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">Hit <b>Sync</b> in the top bar once to populate Engineering Radar from your live logs.</div>`}
-      </div>
-    </div>
-  `;
-}
-
-/* ============================================================================
-   VIEW 6: ANALYTICS & HISTORY
+   VIEW 8: ANALYTICS & SITE TRENDS
 ============================================================================ */
 function viewAnalytics() {
   return `
@@ -930,9 +1426,8 @@ function viewAnalytics() {
   `;
 }
 
-function mountCharts() {
-  Object.values(CHARTS).forEach(c => c && c.destroy());
-  CHARTS = {};
+function mountAnalyticsCharts() {
+  ['m','d','g'].forEach(k => { if (CHARTS[k]) { CHARTS[k].destroy(); delete CHARTS[k]; } });
   const rows = (DB.daily || []).slice(-STATE.trendDays);
   const labels = rows.map(r => r.Date ? r.Date.slice(5) : '');
   const isSun = document.documentElement.classList.contains('sunlight');
@@ -984,7 +1479,7 @@ function mountCharts() {
 }
 
 /* ============================================================================
-   PARTY 360 ACCOUNTABILITY DRAWER
+   PARTY 360 ACCOUNTABILITY DRAWER (Enhanced with Lookahead & Procurement)
 ============================================================================ */
 function openPartyDrawer(party) {
   if (!DB) return;
@@ -994,13 +1489,15 @@ function openPartyDrawer(party) {
   const confs = (DB.conflicts || []).filter(c => c.Status !== 'Settled' && match(c));
   const gates = (DB.gate || []).filter(g => g.Date === STATE.date && match(g));
   const acts = (DB.activities || []).filter(a => a.Date === STATE.date && match(a));
+  const look = (DB.scheduleLookahead || []).filter(l => match(l) || (kw === 'masirah' && l.Category === 'Subcon Marine'));
 
   document.getElementById('drawerTitle').textContent = party;
   document.getElementById('drawerBody').innerHTML = `
-    <div class="grid grid-cols-3 gap-2 text-center">
-      <div class="card-sub p-2.5"><div class="text-lg font-extrabold text-amber-400">${items.length}</div><div class="text-[10px] txt-muted">Open Follow-ups</div></div>
-      <div class="card-sub p-2.5"><div class="text-lg font-extrabold text-rose-400">${confs.length}</div><div class="text-[10px] txt-muted">Open Conflicts</div></div>
-      <div class="card-sub p-2.5"><div class="text-lg font-extrabold text-blue-400">${gates.length}</div><div class="text-[10px] txt-muted">Gate (${STATE.date.slice(5)})</div></div>
+    <div class="grid grid-cols-4 gap-2 text-center">
+      <div class="card-sub p-2"><div class="text-lg font-extrabold text-amber-400">${items.length}</div><div class="text-[10px] txt-muted">Follow-ups</div></div>
+      <div class="card-sub p-2"><div class="text-lg font-extrabold text-rose-400">${confs.length}</div><div class="text-[10px] txt-muted">Conflicts</div></div>
+      <div class="card-sub p-2"><div class="text-lg font-extrabold text-purple-400">${look.length}</div><div class="text-[10px] txt-muted">Lookahead</div></div>
+      <div class="card-sub p-2"><div class="text-lg font-extrabold text-blue-400">${gates.length}</div><div class="text-[10px] txt-muted">Gate (${STATE.date.slice(5)})</div></div>
     </div>
 
     <div class="space-y-2">
@@ -1010,6 +1507,14 @@ function openPartyDrawer(party) {
         <div>${esc(i.Item)}</div>
       </div>`).join('') || '<div class="text-xs txt-muted">None open.</div>'}
     </div>
+
+    ${look.length ? `<div class="space-y-2">
+      <h3 class="text-xs font-bold uppercase txt-muted">Upcoming / Critical Schedule (${look.length})</h3>
+      ${look.slice(0, 8).map(l => `<div class="card-sub p-2.5 text-xs flex justify-between gap-2">
+        <div><div class="font-semibold">${esc(l.Name)}</div><div class="text-[10px] txt-muted">${esc(l.Start)} → ${esc(l.Finish)} ${l.TotalFloat!==''?'· Float '+esc(l.TotalFloat)+'d':''}</div></div>
+        <span class="self-start px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(l.Window)}">${esc(l.Window)}</span>
+      </div>`).join('')}
+    </div>` : ''}
 
     <div class="space-y-2">
       <h3 class="text-xs font-bold uppercase txt-muted">Open Conflicts (${confs.length})</h3>
@@ -1049,9 +1554,7 @@ async function toggleItemDone(id, isDone) {
   toast(isDone ? `${id} marked Done — syncing…` : `${id} reopened — syncing…`);
   try {
     const res = await apiPost('updateItem', { id, status: row.Status, note, actionLabel: isDone ? 'Done' : 'Reopened' });
-    DB.items = res.items;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    render();
+    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
   } catch (e) { toast('Sync failed: ' + e.message, true); }
 }
 
@@ -1062,8 +1565,7 @@ async function snoozeItem(id, days) {
   toast(`${id} snoozed to ${until}`);
   try {
     const res = await apiPost('updateItem', { id, snoozeUntil: until, actionLabel: `Snoozed +${days}d` });
-    DB.items = res.items;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB));
   } catch (e) { toast('Snooze sync failed: ' + e.message, true); }
 }
 
@@ -1074,9 +1576,7 @@ async function setConflictStatus(id, settled) {
   toast(settled ? `${id} marked Settled` : `${id} reopened`);
   try {
     const res = await apiPost('setConflict', { id, settled, note });
-    DB.conflicts = res.conflicts;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    render();
+    DB.conflicts = res.conflicts; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
   } catch (e) { toast('Conflict sync failed: ' + e.message, true); }
 }
 
@@ -1086,42 +1586,30 @@ async function setActivityStatus(id, status) {
   toast(`${id} → ${status}`);
   try {
     const res = await apiPost('saveActivity', { id, status, showDaily: status === 'Active' ? 'TRUE' : 'FALSE' });
-    DB.activitiesMaster = res.activitiesMaster;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    render();
+    DB.activitiesMaster = res.activitiesMaster; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
   } catch (e) { toast('Activity update failed: ' + e.message, true); }
 }
 
 async function promoteInboxItem(id) {
   const item = (DB.inbox || []).find(x => x.ID === id);
   if (!item) return;
-  item.Promoted = 'TRUE';
-  localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-  render();
+  item.Promoted = 'TRUE'; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
   toast('Promoting to Follow-ups…');
   try {
     const res = await apiPost('promoteInbox', { id: item.ID, party: item.Party, source: item.Source, summary: item.Summary });
-    DB.items = res.items;
-    DB.inbox = res.inbox;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    render();
+    DB.items = res.items; DB.inbox = res.inbox; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
     toast(`Created Follow-up ${res.itemId}`);
   } catch (e) { toast('Promote failed: ' + e.message, true); }
 }
 
-
 async function dismissInboxItem(id) {
   const item = (DB.inbox || []).find(x => x.ID === id);
   if (!item) return;
-  item.Promoted = 'DISMISSED';
-  localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-  render();
+  item.Promoted = 'DISMISSED'; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
   toast('Dismissed from inbox');
   try {
     const res = await apiPost('dismissInbox', { id });
-    DB.inbox = res.inbox;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    render();
+    DB.inbox = res.inbox; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
   } catch (e) { toast('Dismiss failed: ' + e.message, true); }
 }
 
@@ -1129,9 +1617,7 @@ async function convertMeetingAction(meetingId, text) {
   toast('Creating Follow-up…');
   try {
     const res = await apiPost('convertActionToItem', { meetingId, item: text, owner: 'Mahmood' });
-    DB.items = res.items;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    render();
+    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
     toast(`Added ${res.id} to Follow-ups!`);
   } catch (e) { toast(e.message, true); }
 }
@@ -1141,9 +1627,7 @@ async function toggleMeetingDone(id, status) {
   if (m) { m.Status = status; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
   try {
     const res = await apiPost('saveMeeting', { id, status });
-    DB.meetings = res.meetings;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
-    render();
+    DB.meetings = res.meetings; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1309,17 +1793,23 @@ function copyExecutiveBrief() {
   if (!DB) return;
   const d = STATE.date;
   const s = (DB.daily || []).find(x => x.Date === d) || {};
+  const k = DB.scheduleKpi || {};
   const openItems = (DB.items || []).filter(i => i.Status === 'Open');
   const openConf = (DB.conflicts || []).filter(c => c.Status !== 'Settled');
   const rr = (DB.engineering || []).filter(e => (e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE') && /revise|reject/i.test(e.Status)).length;
-  const text = [
-    `*Project 1206 — Muttrah Square Daily Pulse (${fmtDateLong(d)})*`,
-    `• Manpower: ${num(s.TotalPresent)} present (Staff ${num(s.StaffPresent)}, Workers ${num(s.WorkersPresent)}) | Subcon: ${num(s.SubconHours)} hrs`,
+  const procUrg = (DB.procurement || []).filter(p => /blocking|expedite/i.test(p.ActionBucket)).length;
+  const lines = [
+    `*Project 1206 — Muttrah Square Executive Brief (${fmtDateLong(d)})*`,
+    `• Progress: ${k.ActualPct || '—'}% Actual vs ${k.PlanImpPct || '—'}% Impacted (SPI ${k.SPI_Imp || '—'}) | Forecast: ${k.ForecastFinish || '—'} (+${k.DelayDays || '—'}d)`,
+    `• HSE: ${k.HSE_SafeDays || '—'} LTI-free days | ${fmtNum(k.HSE_SafeManHours)} safe man-hrs`,
+    `• Manpower: ${num(s.TotalPresent)} present (Staff ${num(s.StaffPresent)}, Workers ${num(s.WorkersPresent)}, ${fmtNum(s.PersonHours)}h) | Subcon: ${num(s.SubconHours)} hrs`,
     `• Disposal Trips: ${num(s.DisposalTrips)} (Dredged ${num(s.DredgedTrips)} / Cap ${num(s.DisposalLimit||6)}) | Gate Excavated: ${num(s.GateExcavated)}`,
-    `• Gate Entries: ${num(s.GateEntries)} | Work Record Lines: ${num(s.Activities)}`,
-    `• Open Follow-ups: ${openItems.length} | Open Conflicts: ${openConf.length} | R&R Submittals: ${rr}`
-  ].join('\n');
-  navigator.clipboard.writeText(text).then(() => toast('Executive brief copied to clipboard!'));
+    `• Controls: ${openItems.length} Open Follow-ups | ${rr} R&R Submittals | ${procUrg} Urgent Procurement | ${openConf.length} Conflicts`
+  ];
+  if (STATE.commercial && k.WorkDoneAdv) {
+    lines.push(`• Commercial: Work Done ${fmtOmr(k.WorkDoneAdv)} | Certified ${fmtOmr(k.CertifiedCum)} | Paid ${fmtOmr(k.PaidCum)}`);
+  }
+  navigator.clipboard.writeText(lines.join('\n')).then(() => toast('Executive brief copied to clipboard!'));
 }
 
 /* ============================================================================
