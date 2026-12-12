@@ -182,6 +182,7 @@ let STATE = {
   itemOwner: 'All',
   engFilter: 'Bottlenecks',
   engType: 'All',
+  engLatestOnly: true,
   trendDays: 30,
   syncing: false
 };
@@ -437,8 +438,9 @@ function viewToday() {
   const activePackages = (DB.activitiesMaster || []).filter(a => a.Status === 'Active');
   const openItems = (DB.items || []).filter(i => i.Status === 'Open');
   const openConf = (DB.conflicts || []).filter(c => c.Status !== 'Settled');
-  const rrCount = (DB.engineering || []).filter(e => /revise|reject/i.test(e.Status)).length;
-  const inboxOpen = (DB.inbox || []).filter(x => String(x.Promoted).toUpperCase() !== 'TRUE');
+  const latestEng = (DB.engineering || []).filter(e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE');
+  const rrCount = latestEng.filter(e => /revise|reject/i.test(e.Status)).length;
+  const inboxOpen = (DB.inbox || []).filter(x => !['TRUE','DISMISSED'].includes(String(x.Promoted || '').toUpperCase()));
   const dayChecks = (DB.checks || []).filter(c => c.Date === d || /Gate pass not updated/i.test(c.Check));
 
   const delta = (cur, old) => {
@@ -553,9 +555,14 @@ function viewToday() {
                 <span class="txt-muted">${esc(x.Date)}</span>
               </div>
               <p class="text-xs leading-relaxed">${esc(x.Summary)}</p>
-              <button onclick="promoteInboxItem('${esc(x.ID)}')" class="w-full py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1">
-                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> Promote to Follow-up
-              </button>
+              <div class="flex gap-2">
+                <button onclick="promoteInboxItem('${esc(x.ID)}')" class="flex-1 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1">
+                  <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> Promote
+                </button>
+                <button onclick="dismissInboxItem('${esc(x.ID)}')" class="px-3 py-1.5 rounded-lg card-sub hover:border-rose-400 txt-muted text-xs font-semibold">
+                  Dismiss
+                </button>
+              </div>
             </div>
           `).join('') : '<div class="text-xs txt-muted p-3 card-sub">Inbox clear — all highlights tracked!</div>'}
         </div>
@@ -806,8 +813,9 @@ function viewMeetings() {
    VIEW 5: ENGINEERING RADAR & RECORD CONFLICTS
 ============================================================================ */
 function viewEngineering() {
-  const eng = DB.engineering || [];
-  const types = ['All', ...new Set(eng.map(e => e.Type).filter(Boolean))];
+  const engAll = DB.engineering || [];
+  const eng = STATE.engLatestOnly ? engAll.filter(e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE') : engAll;
+  const types = ['All', ...new Set(engAll.map(e => e.Type).filter(Boolean))];
   const engFiltered = eng.filter(e =>
     (STATE.engType === 'All' || e.Type === STATE.engType) &&
     (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.Status) : !isBottleneckStatus(e.Status))) &&
@@ -859,6 +867,7 @@ function viewEngineering() {
             <p class="text-xs txt-muted">Auto-synced from MS Log, MAS Civil, MAS MEP & TQ Register — sorted by longest aging</p>
           </div>
           <div class="flex flex-wrap gap-1.5">
+            <button onclick="STATE.engLatestOnly=!STATE.engLatestOnly;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engLatestOnly?'bg-emerald-600/20 text-emerald-400 border-emerald-500/30':'card-sub txt-muted'}">${STATE.engLatestOnly?'Latest Rev Only':'All Revisions'}</button>
             ${['Bottlenecks','Closed','All'].map(f => `<button onclick="STATE.engFilter='${f}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f}</button>`).join('')}
             <select onchange="STATE.engType=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
               ${types.map(t => `<option value="${esc(t)}" ${STATE.engType===t?'selected':''}>${esc(t)}</option>`).join('')}
@@ -1100,6 +1109,22 @@ async function promoteInboxItem(id) {
   } catch (e) { toast('Promote failed: ' + e.message, true); }
 }
 
+
+async function dismissInboxItem(id) {
+  const item = (DB.inbox || []).find(x => x.ID === id);
+  if (!item) return;
+  item.Promoted = 'DISMISSED';
+  localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+  render();
+  toast('Dismissed from inbox');
+  try {
+    const res = await apiPost('dismissInbox', { id });
+    DB.inbox = res.inbox;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    render();
+  } catch (e) { toast('Dismiss failed: ' + e.message, true); }
+}
+
 async function convertMeetingAction(meetingId, text) {
   toast('Creating Follow-up…');
   try {
@@ -1286,7 +1311,7 @@ function copyExecutiveBrief() {
   const s = (DB.daily || []).find(x => x.Date === d) || {};
   const openItems = (DB.items || []).filter(i => i.Status === 'Open');
   const openConf = (DB.conflicts || []).filter(c => c.Status !== 'Settled');
-  const rr = (DB.engineering || []).filter(e => /revise|reject/i.test(e.Status)).length;
+  const rr = (DB.engineering || []).filter(e => (e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE') && /revise|reject/i.test(e.Status)).length;
   const text = [
     `*Project 1206 — Muttrah Square Daily Pulse (${fmtDateLong(d)})*`,
     `• Manpower: ${num(s.TotalPresent)} present (Staff ${num(s.StaffPresent)}, Workers ${num(s.WorkersPresent)}) | Subcon: ${num(s.SubconHours)} hrs`,
