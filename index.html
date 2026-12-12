@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="1206 Command" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>1206 Muttrah Square — Command Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --bg: #0b1120; --surface: #111827; --surface2: #1e293b; --border: #263349;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #3b82f6;
+    }
+    html.sunlight {
+      --bg: #f1f5f9; --surface: #ffffff; --surface2: #f8fafc; --border: #cbd5e1;
+      --text: #0f172a; --muted: #475569; --accent: #1d4ed8;
+    }
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      padding-bottom: calc(74px + env(safe-area-inset-bottom));
+    }
+    @media (min-width: 1024px) { body { padding-bottom: 24px; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+    .card-sub { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; }
+    .txt-muted { color: var(--muted); }
+    .bdr { border-color: var(--border); }
+    .btn-touch { min-height: 40px; min-width: 40px; }
+    .nav-active { background: rgba(59,130,246,0.16); color: #60a5fa; border-color: rgba(59,130,246,0.35); }
+    html.sunlight .nav-active { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
+    .badge-party { cursor: pointer; transition: transform .12s ease; }
+    .badge-party:hover { transform: translateY(-1px); }
+    .drawer-enter { transform: translateX(0) !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; padding: 0 !important; }
+      .card { border: 1px solid #cbd5e1 !important; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="antialiased">
+
+<!-- DESKTOP SIDEBAR -->
+<aside class="no-print hidden lg:flex fixed inset-y-0 left-0 w-60 flex-col border-r bdr z-30" style="background:var(--surface)">
+  <div class="p-4 border-b bdr flex items-center gap-3">
+    <div class="h-10 w-10 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center shadow-lg shadow-blue-600/30 text-sm">1206</div>
+    <div>
+      <div class="font-bold text-sm leading-tight">Muttrah Square</div>
+      <div class="text-xs txt-muted">Command Center</div>
+    </div>
+  </div>
+  <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
+  <div class="p-3 border-t bdr space-y-2">
+    <button onclick="openQuickAdd('followup')" class="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md shadow-blue-600/20">
+      <i data-lucide="plus" class="w-4 h-4"></i> Quick Add
+    </button>
+    <div class="flex items-center justify-between px-1 pt-1">
+      <span id="connBadge" class="text-[11px] txt-muted truncate">Connecting…</span>
+      <button onclick="openSetupModal()" class="text-[11px] text-blue-400 hover:underline font-medium">API Setup</button>
+    </div>
+  </div>
+</aside>
+
+<!-- MAIN WRAPPER -->
+<div class="lg:pl-60 min-h-screen flex flex-col">
+
+  <!-- TOP COMMAND BAR -->
+  <header class="no-print sticky top-0 z-20 border-b bdr backdrop-blur-md" style="background:color-mix(in srgb, var(--surface) 90%, transparent); padding-top:env(safe-area-inset-top)">
+    <div class="px-3 lg:px-6 py-2.5 flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-2 lg:hidden mr-auto">
+        <div class="h-8 w-8 rounded-lg bg-blue-600 text-white font-black text-xs flex items-center justify-center">1206</div>
+        <span class="font-bold text-sm">Muttrah Sq</span>
+      </div>
+
+      <!-- Date Controls -->
+      <div class="flex items-center gap-1 card-sub p-1">
+        <button onclick="shiftDate(-1)" class="btn-touch px-2 rounded-lg hover:bg-blue-500/15" title="Previous day"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+        <input id="datePicker" type="date" onchange="setDate(this.value)" class="bg-transparent text-xs sm:text-sm font-semibold px-1.5 outline-none" />
+        <button onclick="shiftDate(1)" class="btn-touch px-2 rounded-lg hover:bg-blue-500/15" title="Next day"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+        <button onclick="jumpLatest()" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-blue-600/20 text-blue-400 hover:bg-blue-600/30">Latest</button>
+      </div>
+
+      <!-- Search -->
+      <div class="relative flex-1 min-w-[160px] max-w-xs hidden sm:block">
+        <i data-lucide="search" class="w-4 h-4 txt-muted absolute left-3 top-1/2 -translate-y-1/2"></i>
+        <input id="globalSearch" oninput="handleSearch(this.value)" placeholder="Search items, submittals, gate…" class="w-full pl-9 pr-3 py-2 text-xs rounded-xl card-sub outline-none focus:border-blue-500" />
+      </div>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-1.5 ml-auto">
+        <button onclick="copyExecutiveBrief()" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500" title="Copy WhatsApp / PD Brief">
+          <i data-lucide="clipboard-copy" class="w-3.5 h-3.5 text-emerald-400"></i><span class="hidden md:inline">Copy Brief</span>
+        </button>
+        <button onclick="toggleTheme()" id="themeBtn" class="btn-touch px-2.5 rounded-xl card-sub flex items-center gap-1 text-xs font-semibold" title="Toggle Dark / Sunlight Mode">
+          <i data-lucide="sun" class="w-4 h-4 text-amber-400"></i><span class="hidden xl:inline">Sunlight</span>
+        </button>
+        <button onclick="triggerLiveSync()" id="syncBtn" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="refresh-cw" id="syncIcon" class="w-3.5 h-3.5"></i><span class="hidden sm:inline">Sync</span>
+        </button>
+        <button onclick="openSetupModal()" class="lg:hidden btn-touch px-2.5 rounded-xl card-sub" title="API Settings">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Party Quick Filter Strip + Sync Status -->
+    <div class="px-3 lg:px-6 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <span class="text-[11px] txt-muted font-medium mr-1 shrink-0">360° Party:</span>
+      <button onclick="openPartyDrawer('Masirah')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">Masirah</button>
+      <button onclick="openPartyDrawer('Geo Building')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">Geo Building</button>
+      <button onclick="openPartyDrawer('Lines & Visions')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-400 border border-purple-500/30">Lines & Visions</button>
+      <button onclick="openPartyDrawer('Muscat Municipality')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">Muscat Municipality</button>
+      <button onclick="openPartyDrawer('AHT')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">AHT Team</button>
+      <span id="lastSyncLabel" class="ml-auto text-[11px] txt-muted shrink-0 pl-3"></span>
+    </div>
+  </header>
+
+  <!-- VIEW CONTAINER -->
+  <main id="appMain" class="flex-1 p-3 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5"></main>
+</div>
+
+<!-- IPAD / MOBILE BOTTOM NAV -->
+<nav id="mobileNav" class="no-print lg:hidden fixed bottom-0 inset-x-0 border-t bdr z-30 flex items-center justify-around px-1 pt-1.5" style="background:var(--surface); padding-bottom:max(8px, env(safe-area-inset-bottom))"></nav>
+
+<!-- FLOATING QUICK ADD (MOBILE/IPAD) -->
+<button onclick="openQuickAdd('followup')" class="no-print lg:hidden fixed right-4 bottom-20 z-30 h-13 w-13 p-3.5 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/40 flex items-center justify-center">
+  <i data-lucide="plus" class="w-6 h-6"></i>
+</button>
+
+<!-- PARTY 360 DRAWER -->
+<div id="drawerBackdrop" onclick="closePartyDrawer()" class="no-print fixed inset-0 bg-black/55 backdrop-blur-xs z-40 hidden"></div>
+<aside id="partyDrawer" class="no-print fixed inset-y-0 right-0 w-full max-w-lg z-50 border-l bdr shadow-2xl transform translate-x-full transition-transform duration-200 flex flex-col" style="background:var(--surface)">
+  <div class="p-4 border-b bdr flex items-center justify-between">
+    <div>
+      <div class="text-xs uppercase tracking-wider txt-muted font-semibold">Party 360° Accountability Dossier</div>
+      <h2 id="drawerTitle" class="text-lg font-bold"></h2>
+    </div>
+    <button onclick="closePartyDrawer()" class="btn-touch px-2.5 rounded-xl card-sub"><i data-lucide="x" class="w-5 h-5"></i></button>
+  </div>
+  <div id="drawerBody" class="flex-1 overflow-y-auto p-4 space-y-4"></div>
+</aside>
+
+<!-- MODAL SHELL (Quick Add / Setup / Notes) -->
+<div id="modalRoot" class="no-print fixed inset-0 bg-black/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+  <div class="card w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+    <div class="p-4 border-b bdr flex items-center justify-between">
+      <h3 id="modalTitle" class="font-bold text-base"></h3>
+      <button onclick="closeModal()" class="p-1.5 rounded-lg card-sub"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div id="modalBody" class="p-4 space-y-3"></div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast" class="no-print fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-semibold shadow-xl"></div>
+
+<script>
+/* ============================================================================
+   STATE, CONFIG & CACHE
+============================================================================ */
+const LS_CFG = 'p1206_api_cfg_v4';
+const LS_CACHE = 'p1206_data_cache_v4';
+const LS_THEME = 'p1206_theme_v4';
+
+let CFG = JSON.parse(localStorage.getItem(LS_CFG) || '{"url":"","key":""}');
+let DB = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
+let STATE = {
+  tab: 'today',
+  date: '',
+  search: '',
+  actFilter: 'Active',
+  actPkg: 'All',
+  itemFilter: 'Open',
+  itemOwner: 'All',
+  engFilter: 'Bottlenecks',
+  engType: 'All',
+  trendDays: 30,
+  syncing: false
+};
+let CHARTS = {};
+
+const TABS = [
+  { id: 'today', label: 'Today', icon: 'layout-dashboard' },
+  { id: 'activities', label: 'Activities', icon: 'layers' },
+  { id: 'followups', label: 'Follow-ups', icon: 'check-square' },
+  { id: 'meetings', label: 'Meetings', icon: 'calendar' },
+  { id: 'engineering', label: 'Eng & Conflicts', icon: 'shield-alert' },
+  { id: 'analytics', label: 'Analytics', icon: 'bar-chart-3' }
+];
+
+/* ============================================================================
+   HELPERS
+============================================================================ */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const num = v => { const n = parseFloat(String(v || 0).replace(/,/g,'')); return isNaN(n) ? 0 : n; };
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+function addDays(iso, d) {
+  const dt = new Date((iso || todayIso()) + 'T00:00:00');
+  dt.setDate(dt.getDate() + d);
+  return dt.toISOString().slice(0, 10);
+}
+
+function fmtDateLong(iso) {
+  if (!iso) return '—';
+  const dt = new Date(iso + 'T00:00:00');
+  return isNaN(dt) ? iso : dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function toast(msg, isErr) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderColor = isErr ? '#ef4444' : '#334155';
+  el.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.add('hidden'), 3000);
+}
+
+function partyOf(text) {
+  const t = String(text || '').toLowerCase();
+  if (/masira/.test(t)) return 'Masirah';
+  if (/geo/.test(t)) return 'Geo Building';
+  if (/l&v|lines|vision|consultant/.test(t)) return 'Lines & Visions';
+  if (/municipality|\bmm\b|client|employer/.test(t)) return 'Muscat Municipality';
+  return 'AHT';
+}
+
+function isBottleneckStatus(st) {
+  const s = String(st || '').toLowerCase();
+  return /revise|reject|under review|pending|submitted|open/.test(s) && !/approv|receiv|reciev|closed/.test(s);
+}
+
+function badgeClass(st) {
+  const s = String(st || '').toLowerCase();
+  if (/reject|critical|overdue/.test(s)) return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
+  if (/revise|high|check|hold|snooz/.test(s)) return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+  if (/approv|done|completed|settled|reciev|receiv/.test(s)) return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+  if (/active|review|upcoming|open/.test(s)) return 'bg-blue-500/15 text-blue-400 border-blue-500/30';
+  return 'bg-slate-500/15 txt-muted border-slate-500/30';
+}
+
+/* ============================================================================
+   API LAYER (CORS-safe text/plain POST + GET bootstrap)
+============================================================================ */
+async function apiGet(action) {
+  if (!CFG.url || !CFG.key) throw new Error('Not configured');
+  const sep = CFG.url.includes('?') ? '&' : '?';
+  const res = await fetch(`${CFG.url}${sep}action=${encodeURIComponent(action)}&key=${encodeURIComponent(CFG.key)}`);
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'API error');
+  return data;
+}
+
+async function apiPost(action, payload) {
+  if (!CFG.url || !CFG.key) { openSetupModal(); throw new Error('Not configured'); }
+  const res = await fetch(CFG.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ key: CFG.key, action, payload })
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Write failed');
+  return data;
+}
+
+async function loadBootstrap(silent) {
+  if (!CFG.url || !CFG.key) {
+    renderDisconnected();
+    return;
+  }
+  setSyncing(true);
+  try {
+    const data = await apiGet('bootstrap');
+    DB = data;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    if (!STATE.date || !DB.daily.some(d => d.Date === STATE.date)) {
+      const dates = (DB.daily || []).map(d => d.Date).filter(Boolean).sort();
+      // Pick latest date that has either manpower or activities or gate
+      const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
+      STATE.date = rich.length ? rich[rich.length - 1] : (dates.length ? dates[dates.length - 1] : todayIso());
+    }
+    document.getElementById('datePicker').value = STATE.date;
+    updateHeaderStatus();
+    render();
+    if (!silent) toast('Synced live from Google Sheet');
+  } catch (err) {
+    updateHeaderStatus('Offline / ' + err.message);
+    toast(err.message, true);
+    if (!DB) renderDisconnected(err.message);
+  } finally {
+    setSyncing(false);
+  }
+}
+
+async function triggerLiveSync() {
+  if (!CFG.url || !CFG.key) return openSetupModal();
+  setSyncing(true);
+  toast('Running full Drive sync (Site Records, Gate, WPR, Logs)…');
+  try {
+    const data = await apiPost('triggerSync', {});
+    DB = data;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    updateHeaderStatus();
+    render();
+    toast('Full sync complete!');
+  } catch (err) {
+    toast('Sync error: ' + err.message, true);
+  } finally {
+    setSyncing(false);
+  }
+}
+
+function setSyncing(flag) {
+  STATE.syncing = flag;
+  const icon = document.getElementById('syncIcon');
+  if (icon) icon.classList.toggle('animate-spin', flag);
+}
+
+function updateHeaderStatus(errText) {
+  const b = document.getElementById('connBadge');
+  const l = document.getElementById('lastSyncLabel');
+  if (errText) {
+    if (b) b.textContent = errText;
+    if (l) l.textContent = errText;
+    return;
+  }
+  const stamp = (DB && DB.lastSync) ? `Synced ${DB.lastSync}` : 'Connected';
+  if (b) b.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1"></span>Live`;
+  if (l) l.textContent = stamp;
+}
+
+/* ============================================================================
+   NAVIGATION & CONTROLS
+============================================================================ */
+function renderNav() {
+  const openItems = DB ? (DB.items || []).filter(i => i.Status === 'Open').length : 0;
+  const openConf = DB ? (DB.conflicts || []).filter(c => c.Status !== 'Settled').length : 0;
+
+  document.getElementById('desktopNav').innerHTML = TABS.map(t => {
+    const active = STATE.tab === t.id;
+    const badge = t.id === 'followups' && openItems ? `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-400 font-bold">${openItems}</span>`
+                : t.id === 'engineering' && openConf ? `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-400 font-bold">${openConf}</span>` : '';
+    return `<button onclick="setTab('${t.id}')" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold border border-transparent transition ${active ? 'nav-active' : 'txt-muted hover:bg-slate-500/10'}">
+      <i data-lucide="${t.icon}" class="w-4 h-4 shrink-0"></i><span>${t.label}</span>${badge}
+    </button>`;
+  }).join('');
+
+  document.getElementById('mobileNav').innerHTML = TABS.map(t => {
+    const active = STATE.tab === t.id;
+    return `<button onclick="setTab('${t.id}')" class="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl ${active ? 'text-blue-400 font-bold' : 'txt-muted'}">
+      <i data-lucide="${t.icon}" class="w-5 h-5"></i>
+      <span class="text-[10px] leading-none">${t.label.split(' ')[0]}</span>
+    </button>`;
+  }).join('');
+}
+
+function setTab(id) {
+  STATE.tab = id;
+  render();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function setDate(iso) {
+  if (!iso) return;
+  STATE.date = iso;
+  document.getElementById('datePicker').value = iso;
+  render();
+}
+
+function shiftDate(delta) {
+  setDate(addDays(STATE.date || todayIso(), delta));
+}
+
+function jumpLatest() {
+  if (!DB || !DB.daily || !DB.daily.length) return setDate(todayIso());
+  const rich = DB.daily.filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
+  setDate(rich.length ? rich[rich.length - 1] : DB.daily[DB.daily.length - 1].Date);
+}
+
+function handleSearch(val) {
+  STATE.search = val.trim().toLowerCase();
+  render();
+}
+
+function toggleTheme() {
+  const isSun = document.documentElement.classList.toggle('sunlight');
+  localStorage.setItem(LS_THEME, isSun ? 'sunlight' : 'dark');
+  render();
+}
+
+/* ============================================================================
+   MAIN RENDER DISPATCH
+============================================================================ */
+function render() {
+  renderNav();
+  if (!DB) { renderDisconnected(); lucide.createIcons(); return; }
+  const root = document.getElementById('appMain');
+  if (STATE.tab === 'today') root.innerHTML = viewToday();
+  else if (STATE.tab === 'activities') root.innerHTML = viewActivities();
+  else if (STATE.tab === 'followups') root.innerHTML = viewFollowups();
+  else if (STATE.tab === 'meetings') root.innerHTML = viewMeetings();
+  else if (STATE.tab === 'engineering') root.innerHTML = viewEngineering();
+  else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); setTimeout(mountCharts, 30); }
+  lucide.createIcons();
+}
+
+function renderDisconnected(err) {
+  document.getElementById('appMain').innerHTML = `
+    <div class="max-w-lg mx-auto mt-10 card p-6 text-center space-y-4">
+      <div class="h-14 w-14 mx-auto rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center"><i data-lucide="plug" class="w-7 h-7"></i></div>
+      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard</h1>
+      <p class="text-sm txt-muted">Enter your Google Apps Script Web App URL and secret PIN once. Stored only on this device—zero secrets in GitHub.</p>
+      ${err ? `<div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs">${esc(err)}</div>` : ''}
+      <button onclick="openSetupModal()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Configure Backend API</button>
+    </div>`;
+  lucide.createIcons();
+}
+
+/* ============================================================================
+   VIEW 1: TODAY (COMMAND DECK)
+============================================================================ */
+function viewToday() {
+  const d = STATE.date;
+  const sum = (DB.daily || []).find(x => x.Date === d) || {};
+  const prev = (DB.daily || []).find(x => x.Date === addDays(d, -1)) || {};
+  const acts = (DB.activities || []).filter(a => a.Date === d && (!STATE.search || JSON.stringify(a).toLowerCase().includes(STATE.search)));
+  const gates = (DB.gate || []).filter(g => g.Date === d && (!STATE.search || JSON.stringify(g).toLowerCase().includes(STATE.search)));
+  const mans = (DB.manpower || []).filter(m => m.Date === d);
+  const activePackages = (DB.activitiesMaster || []).filter(a => a.Status === 'Active');
+  const openItems = (DB.items || []).filter(i => i.Status === 'Open');
+  const openConf = (DB.conflicts || []).filter(c => c.Status !== 'Settled');
+  const rrCount = (DB.engineering || []).filter(e => /revise|reject/i.test(e.Status)).length;
+  const inboxOpen = (DB.inbox || []).filter(x => String(x.Promoted).toUpperCase() !== 'TRUE');
+  const dayChecks = (DB.checks || []).filter(c => c.Date === d || /Gate pass not updated/i.test(c.Check));
+
+  const delta = (cur, old) => {
+    const diff = num(cur) - num(old);
+    if (!old || diff === 0) return '';
+    return `<span class="text-[11px] font-semibold ${diff > 0 ? 'text-emerald-400' : 'text-rose-400'}">${diff > 0 ? '+' : ''}${diff}</span>`;
+  };
+
+  // Watchdog pills
+  const alerts = [];
+  if (num(sum.DredgedTrips) > num(sum.DisposalLimit || 6)) alerts.push({ label: `Be'ah Cap Exceeded (${sum.DredgedTrips}/${sum.DisposalLimit||6})`, color: 'rose', action: "setTab('analytics')" });
+  if (num(sum.DisposalTrips) && num(sum.GateExcavated) && num(sum.DisposalTrips) !== num(sum.GateExcavated)) alerts.push({ label: `Disposal Mismatch: WR ${sum.DisposalTrips} vs Gate ${sum.GateExcavated}`, color: 'amber', action: "setTab('engineering')" });
+  if (rrCount) alerts.push({ label: `${rrCount} Submittals Revise & Resubmit`, color: 'rose', action: "setTab('engineering')" });
+  if (openConf.length) alerts.push({ label: `${openConf.length} Open Record Conflicts`, color: 'amber', action: "setTab('engineering')" });
+  dayChecks.slice(0, 2).forEach(c => alerts.push({ label: `${c.Check}: ${c.Detail}`, color: 'amber', action: "setTab('engineering')" }));
+
+  return `
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold tracking-tight">${fmtDateLong(d)}</h1>
+        <p class="text-xs txt-muted">Live snapshot from Site Records, Gate Pass, Engineering Logs & Follow-ups</p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="window.print()" class="no-print px-3 py-1.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="printer" class="w-3.5 h-3.5"></i>Print</button>
+      </div>
+    </div>
+
+    ${alerts.length ? `
+    <div class="flex flex-wrap gap-2">
+      ${alerts.map(a => `<button onclick="${a.action}" class="px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 ${a.color==='rose'?'bg-rose-500/15 text-rose-400 border-rose-500/30':'bg-amber-500/15 text-amber-400 border-amber-500/30'}">
+        <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>${esc(a.label)}
+      </button>`).join('')}
+    </div>` : ''}
+
+    <!-- 6 KPI CARDS -->
+    <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      ${kpiCard('Manpower Present', num(sum.TotalPresent), `Staff ${num(sum.StaffPresent)} · Workers ${num(sum.WorkersPresent)}`, delta(sum.TotalPresent, prev.TotalPresent), 'users', 'blue')}
+      ${kpiCard('Subcon Hours', num(sum.SubconHours), 'Logged in Manpower tab', delta(sum.SubconHours, prev.SubconHours), 'clock', 'cyan')}
+      ${kpiCard('Disposal Trips', num(sum.DisposalTrips), `Dredged ${num(sum.DredgedTrips)} / Cap ${num(sum.DisposalLimit||6)}`, '', 'truck', num(sum.DredgedTrips) > num(sum.DisposalLimit||6) ? 'rose' : 'emerald')}
+      ${kpiCard('Gate Movements', num(sum.GateEntries), `Excavated: ${num(sum.GateExcavated)}`, delta(sum.GateEntries, prev.GateEntries), 'shield-check', 'purple')}
+      ${kpiCard('Open Follow-ups', openItems.length, `${openItems.filter(x=>x.Owner==='Mahmood').length} assigned to you`, '', 'check-circle-2', 'amber', "setTab('followups')")}
+      ${kpiCard('Open Conflicts', openConf.length, `${rrCount} R&R submittals`, '', 'git-compare', 'rose', "setTab('engineering')")}
+    </div>
+
+    <!-- DYNAMIC ACTIVE SITE PACKAGES -->
+    <div class="card p-4">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="font-bold text-sm lg:text-base">Active Site Packages (${activePackages.length})</h2>
+          <p class="text-[11px] txt-muted">Auto-adapts from Activities_Master — completed packages hide here automatically</p>
+        </div>
+        <button onclick="setTab('activities')" class="text-xs text-blue-400 font-semibold hover:underline">Manage all →</button>
+      </div>
+      <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-3">
+        ${activePackages.map(a => {
+          const pct = num(a.Planned) > 0 ? Math.min(100, Math.round((num(a.Actual) / num(a.Planned)) * 100)) : 0;
+          return `<div class="card-sub p-3.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400">${esc(a.Package)}</span>
+              <span class="text-xs font-bold">${pct}%</span>
+            </div>
+            <div class="font-semibold text-xs leading-snug">${esc(a.Name)}</div>
+            <div class="w-full h-2 rounded-full bg-slate-700/40 overflow-hidden"><div class="h-full bg-blue-500 rounded-full" style="width:${pct}%"></div></div>
+            <div class="flex justify-between text-[11px] txt-muted">
+              <span>${num(a.Actual)} / ${num(a.Planned)} ${esc(a.Unit)}</span>
+              <span>Target ${esc(a.TargetDate || '—')}</span>
+            </div>
+          </div>`;
+        }).join('') || '<div class="text-xs txt-muted">No Active activities configured yet.</div>'}
+      </div>
+    </div>
+
+    <!-- MAIN 2-COL GRID -->
+    <div class="grid xl:grid-cols-3 gap-4">
+      <!-- Work Record -->
+      <div class="card p-4 xl:col-span-2 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-sm lg:text-base">Daily Work Record (${acts.length})</h2>
+          <span class="text-xs txt-muted">${fmtDateLong(d)}</span>
+        </div>
+        ${acts.length ? `
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bdr txt-muted text-left">
+              <th class="py-2 pr-3">Section</th><th class="py-2 pr-3">Activity & Description</th><th class="py-2 pr-3">Party</th><th class="py-2 pr-3">Loc</th><th class="py-2 pr-3">Qty</th><th class="py-2">Remarks</th>
+            </tr></thead>
+            <tbody class="divide-y bdr">
+              ${acts.map(a => `<tr>
+                <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-500/15">${esc(a.Section)}</span></td>
+                <td class="py-2.5 pr-3"><div class="font-semibold">${esc(a.Description || a.Activity)}</div><div class="text-[11px] txt-muted">${esc(a.Activity)}</div></td>
+                <td class="py-2.5 pr-3"><button onclick="openPartyDrawer('${esc(partyOf(a.DoneBy))}')" class="badge-party text-blue-400 hover:underline font-semibold">${esc(a.DoneBy || 'AHT')}</button></td>
+                <td class="py-2.5 pr-3 txt-muted">${esc(a.Location || '—')}</td>
+                <td class="py-2.5 pr-3 font-bold">${esc(a.Quantity || '—')} <span class="font-normal txt-muted">${esc(a.Unit)}</span></td>
+                <td class="py-2.5 txt-muted max-w-[200px]">${esc(a.Remarks || a.ConsultantRemarks || '—')}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No Work Record rows logged for ${esc(d)}. Try another date or hit Sync.</div>`}
+      </div>
+
+      <!-- Right Stack: WhatsApp/CollaNote Inbox + Manpower Breakdown -->
+      <div class="space-y-4">
+        <div class="card p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm">WhatsApp & CollaNote Inbox</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 font-bold">${inboxOpen.length} new</span>
+          </div>
+          ${inboxOpen.length ? inboxOpen.map(x => `
+            <div class="card-sub p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <span class="font-bold text-blue-400">${esc(x.Source)} · ${esc(x.Party)}</span>
+                <span class="txt-muted">${esc(x.Date)}</span>
+              </div>
+              <p class="text-xs leading-relaxed">${esc(x.Summary)}</p>
+              <button onclick="promoteInboxItem('${esc(x.ID)}')" class="w-full py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1">
+                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> Promote to Follow-up
+              </button>
+            </div>
+          `).join('') : '<div class="text-xs txt-muted p-3 card-sub">Inbox clear — all highlights tracked!</div>'}
+        </div>
+
+        <div class="card p-4 space-y-2.5">
+          <h2 class="font-bold text-sm">Manpower & Subcon Breakdown</h2>
+          ${mans.length ? `<div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+            ${mans.map(m => `<div class="flex items-center justify-between text-xs py-1.5 border-b bdr last:border-0">
+              <div><span class="font-semibold">${esc(m.Trade || m.Category)}</span> <span class="txt-muted text-[11px]">(${esc(m.Company)})</span></div>
+              <div class="font-bold">${num(m.SubconHours) > 0 ? `<span class="text-cyan-400">${num(m.SubconHours)} hrs</span>` : `${num(m.Present)} nos`}</div>
+            </div>`).join('')}
+          </div>` : `<div class="text-xs txt-muted p-3 card-sub">No manpower entries for ${esc(d)}.</div>`}
+        </div>
+      </div>
+    </div>
+
+    <!-- GATE PASS LOG -->
+    <div class="card p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-sm lg:text-base">Gate Pass Movements (${gates.length})</h2>
+        <span class="text-xs txt-muted">Excavated / Disposal: ${gates.filter(g=>g.Category==='Excavated / disposal').length}</span>
+      </div>
+      ${gates.length ? `<div class="overflow-x-auto max-h-80 overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left">
+            <th class="py-2 pr-3">Company</th><th class="py-2 pr-3">Vehicle</th><th class="py-2 pr-3">In</th><th class="py-2 pr-3">Out</th><th class="py-2 pr-3">Category</th><th class="py-2">Remarks</th>
+          </tr></thead>
+          <tbody class="divide-y bdr">
+            ${gates.map(g => `<tr>
+              <td class="py-2 pr-3 font-semibold">${esc(g.Company)}</td>
+              <td class="py-2 pr-3 font-mono">${esc(g.Vehicle)}</td>
+              <td class="py-2 pr-3 txt-muted">${esc(g.TimeIn || '—')}</td>
+              <td class="py-2 pr-3 txt-muted">${esc(g.TimeOut || '—')}</td>
+              <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${g.Category==='Excavated / disposal'?'bg-amber-500/15 text-amber-400 border-amber-500/30':'bg-slate-500/15 txt-muted border-slate-500/30'}">${esc(g.Category)}</span></td>
+              <td class="py-2 txt-muted">${esc(g.Remarks || '—')}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : `<div class="p-4 text-center text-xs txt-muted card-sub">No Gate Pass rows for ${esc(d)}.</div>`}
+    </div>
+  `;
+}
+
+function kpiCard(label, val, sub, deltaHtml, icon, color, onClick) {
+  const colors = {
+    blue: 'text-blue-400 bg-blue-500/15', cyan: 'text-cyan-400 bg-cyan-500/15',
+    emerald: 'text-emerald-400 bg-emerald-500/15', purple: 'text-purple-400 bg-purple-500/15',
+    amber: 'text-amber-400 bg-amber-500/15', rose: 'text-rose-400 bg-rose-500/15'
+  };
+  return `<div ${onClick ? `onclick="${onClick}"` : ''} class="card p-3.5 space-y-2 ${onClick ? 'cursor-pointer hover:border-blue-500 transition' : ''}">
+    <div class="flex items-center justify-between">
+      <span class="text-[11px] font-semibold txt-muted">${esc(label)}</span>
+      <span class="h-7 w-7 rounded-lg flex items-center justify-center ${colors[color] || colors.blue}"><i data-lucide="${icon}" class="w-3.5 h-3.5"></i></span>
+    </div>
+    <div class="flex items-baseline gap-2">
+      <span class="text-2xl font-extrabold tracking-tight">${esc(val)}</span>
+      ${deltaHtml || ''}
+    </div>
+    <div class="text-[11px] txt-muted truncate">${esc(sub)}</div>
+  </div>`;
+}
+
+/* ============================================================================
+   VIEW 2: ACTIVITIES (AUTO-ADAPTING LIFECYCLE)
+============================================================================ */
+function viewActivities() {
+  const all = DB.activitiesMaster || [];
+  const pkgs = ['All', ...new Set(all.map(a => a.Package).filter(Boolean))];
+  const filtered = all.filter(a =>
+    (STATE.actFilter === 'All' || a.Status === STATE.actFilter) &&
+    (STATE.actPkg === 'All' || a.Package === STATE.actPkg) &&
+    (!STATE.search || JSON.stringify(a).toLowerCase().includes(STATE.search))
+  );
+
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Activities & Progress Engine</h1>
+        <p class="text-xs txt-muted">Toggle status as site phases start and finish — quantities auto-sync from Work Record</p>
+      </div>
+      <button onclick="openQuickAdd('activity')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-4 h-4"></i> Add Activity
+      </button>
+    </div>
+
+    <div class="flex flex-wrap gap-2 items-center">
+      ${['Active','Upcoming','On Hold','Completed','All'].map(s => `
+        <button onclick="STATE.actFilter='${s}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.actFilter===s?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${s}</button>
+      `).join('')}
+      <select onchange="STATE.actPkg=this.value;render()" class="ml-auto px-3 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
+        ${pkgs.map(p => `<option value="${esc(p)}" ${STATE.actPkg===p?'selected':''}>Package: ${esc(p)}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+      ${filtered.map(a => {
+        const pct = num(a.Planned) > 0 ? Math.min(100, Math.round((num(a.Actual) / num(a.Planned)) * 100)) : 0;
+        return `<div class="card p-4 flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400">${esc(a.Package)} · ${esc(a.ID)}</span>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full border ${badgeClass(a.Status)}">${esc(a.Status)}</span>
+            </div>
+            <h3 class="font-bold text-sm leading-snug">${esc(a.Name)}</h3>
+            <p class="text-xs txt-muted">${esc(a.Notes || '—')}</p>
+          </div>
+          <div class="space-y-2 pt-2 border-t bdr">
+            <div class="flex justify-between text-xs font-semibold">
+              <span>${num(a.Actual)} / ${num(a.Planned)} ${esc(a.Unit)}</span>
+              <span class="text-blue-400">${pct}%</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-slate-700/40 overflow-hidden"><div class="h-full bg-blue-500 rounded-full transition-all" style="width:${pct}%"></div></div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span class="text-[11px] txt-muted">Target: ${esc(a.TargetDate || '—')}</span>
+              <div class="flex gap-1.5">
+                <button onclick="openEditActivity('${esc(a.ID)}')" class="px-2.5 py-1 rounded-lg card-sub text-[11px] font-semibold">Update</button>
+                ${a.Status !== 'Completed'
+                  ? `<button onclick="setActivityStatus('${esc(a.ID)}','Completed')" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 text-emerald-400 text-[11px] font-semibold hover:bg-emerald-600/30">Mark Complete</button>`
+                  : `<button onclick="setActivityStatus('${esc(a.ID)}','Active')" class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 text-[11px] font-semibold">Re-activate</button>`}
+              </div>
+            </div>
+          </div>
+        </div>`;
+      }).join('') || '<div class="col-span-full card p-8 text-center text-xs txt-muted">No activities match this filter.</div>'}
+    </div>
+  `;
+}
+
+/* ============================================================================
+   VIEW 3: FOLLOW-UPS & REMINDERS (READ/WRITE TO `Items`)
+============================================================================ */
+function viewFollowups() {
+  const all = DB.items || [];
+  const owners = ['All', ...new Set(all.map(i => i.Owner).filter(Boolean))];
+  const list = all.filter(i =>
+    (STATE.itemFilter === 'All' || i.Status === STATE.itemFilter) &&
+    (STATE.itemOwner === 'All' || i.Owner === STATE.itemOwner) &&
+    (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search))
+  );
+
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Follow-ups & Team Reminders</h1>
+        <p class="text-xs txt-muted">1-tap Done or Snooze writes straight back to your Google Sheet & syncs with Claude's briefs</p>
+      </div>
+      <button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-4 h-4"></i> Add Follow-up
+      </button>
+    </div>
+
+    <div class="flex flex-wrap gap-2 items-center">
+      ${['Open','Done','All'].map(s => `
+        <button onclick="STATE.itemFilter='${s}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.itemFilter===s?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${s} (${s==='All'?all.length:all.filter(x=>x.Status===s).length})</button>
+      `).join('')}
+      <select onchange="STATE.itemOwner=this.value;render()" class="ml-auto px-3 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
+        ${owners.map(o => `<option value="${esc(o)}" ${STATE.itemOwner===o?'selected':''}>Owner: ${esc(o)}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="space-y-2.5">
+      ${list.map(i => {
+        const done = i.Status === 'Done';
+        const party = partyOf(i.Item + ' ' + i.Owner);
+        return `<div class="card p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 ${done ? 'opacity-65' : ''}">
+          <div class="flex-1 space-y-1">
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span>
+              <span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner)}</span>
+              <button onclick="openPartyDrawer('${esc(party)}')" class="badge-party px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(party)}</button>
+              ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
+              ${i.Source ? `<span class="txt-muted">· ${esc(i.Source)}</span>` : ''}
+              ${i.Due ? `<span class="txt-muted">· Due: ${esc(i.Due)}</span>` : ''}
+              ${i.SnoozeUntil ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">Snoozed → ${esc(i.SnoozeUntil)}</span>` : ''}
+            </div>
+            <div class="text-sm font-medium leading-snug ${done ? 'line-through txt-muted' : ''}">${esc(i.Item)}</div>
+            ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(i.DoneNote)} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${!done ? `
+              <button onclick="snoozeItem('${esc(i.ID)}', 1)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 1 day">+1d</button>
+              <button onclick="snoozeItem('${esc(i.ID)}', 3)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 3 days">+3d</button>
+              <button onclick="toggleItemDone('${esc(i.ID)}', true)" class="btn-touch px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1">
+                <i data-lucide="check" class="w-3.5 h-3.5"></i> Done
+              </button>
+            ` : `
+              <button onclick="toggleItemDone('${esc(i.ID)}', false)" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Reopen</button>
+            `}
+          </div>
+        </div>`;
+      }).join('') || '<div class="card p-8 text-center text-xs txt-muted">No follow-ups match your filter.</div>'}
+    </div>
+  `;
+}
+
+/* ============================================================================
+   VIEW 4: MEETINGS
+============================================================================ */
+function viewMeetings() {
+  const list = (DB.meetings || []).filter(m => !STATE.search || JSON.stringify(m).toLowerCase().includes(STATE.search));
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Project Meetings & Actions</h1>
+        <p class="text-xs txt-muted">Track agendas, decisions, and convert any meeting action straight into a Follow-up</p>
+      </div>
+      <button onclick="openQuickAdd('meeting')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
+      </button>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-4">
+      ${list.map(m => {
+        const actions = String(m.ActionItems || '').split(';').map(s => s.trim()).filter(Boolean);
+        return `<div class="card p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 text-xs">
+                <span class="font-bold text-blue-400">${fmtDateLong(m.Date)} · ${esc(m.Time)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass(m.Status)}">${esc(m.Status)}</span>
+              </div>
+              <h3 class="font-bold text-base mt-1">${esc(m.Title)}</h3>
+              <div class="text-xs txt-muted mt-0.5">${esc(m.Location)} · ${esc(m.Parties)}</div>
+            </div>
+            <button onclick="toggleMeetingDone('${esc(m.ID)}','${m.Status==='Completed'?'Upcoming':'Completed'}')" class="px-2.5 py-1.5 rounded-xl card-sub text-[11px] font-semibold">
+              ${m.Status==='Completed'?'Reopen':'Complete'}
+            </button>
+          </div>
+          <div class="card-sub p-3 text-xs space-y-1">
+            <div class="font-bold txt-muted uppercase text-[10px]">Agenda</div>
+            <div>${esc(m.Agenda || '—')}</div>
+          </div>
+          ${m.Decisions ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold text-emerald-400 uppercase text-[10px]">Decisions</div><div>${esc(m.Decisions)}</div></div>` : ''}
+          ${actions.length ? `<div class="space-y-1.5">
+            <div class="font-bold txt-muted uppercase text-[10px]">Action Items (1-tap to Follow-ups)</div>
+            ${actions.map(act => `<div class="flex items-center justify-between gap-2 card-sub px-3 py-2 text-xs">
+              <span>${esc(act)}</span>
+              <button onclick="convertMeetingAction('${esc(m.ID)}', ${JSON.stringify(act).replace(/"/g,'&quot;')})" class="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 font-semibold hover:bg-blue-600/30">+ Follow-up</button>
+            </div>`).join('')}
+          </div>` : ''}
+        </div>`;
+      }).join('') || '<div class="col-span-full card p-8 text-center text-xs txt-muted">No meetings logged yet.</div>'}
+    </div>
+  `;
+}
+
+/* ============================================================================
+   VIEW 5: ENGINEERING RADAR & RECORD CONFLICTS
+============================================================================ */
+function viewEngineering() {
+  const eng = DB.engineering || [];
+  const types = ['All', ...new Set(eng.map(e => e.Type).filter(Boolean))];
+  const engFiltered = eng.filter(e =>
+    (STATE.engType === 'All' || e.Type === STATE.engType) &&
+    (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.Status) : !isBottleneckStatus(e.Status))) &&
+    (!STATE.search || JSON.stringify(e).toLowerCase().includes(STATE.search))
+  ).sort((a,b) => num(b.AgingDays) - num(a.AgingDays));
+
+  const confs = (DB.conflicts || []).filter(c => !STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search));
+
+  return `
+    <div class="space-y-5">
+      <!-- CONFLICTS REGISTER -->
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-extrabold text-base lg:text-lg">Record Conflicts (${confs.filter(c=>c.Status!=='Settled').length} Open)</h2>
+            <p class="text-xs txt-muted">Tap Mark Settled directly here to close a conflict in Google Sheets</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bdr txt-muted text-left">
+              <th class="py-2 pr-3">ID & Topic</th><th class="py-2 pr-3">Record A</th><th class="py-2 pr-3">Record B</th><th class="py-2 pr-3">Sources</th><th class="py-2 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y bdr">
+              ${confs.map(c => {
+                const settled = c.Status === 'Settled';
+                return `<tr class="${settled ? 'opacity-55' : ''}">
+                  <td class="py-2.5 pr-3 font-bold">${esc(c.ID)} · ${esc(c.Topic)}</td>
+                  <td class="py-2.5 pr-3">${esc(c['One record says'])}</td>
+                  <td class="py-2.5 pr-3">${esc(c['Other record says'])}</td>
+                  <td class="py-2.5 pr-3 txt-muted">${esc(c.Sources)}</td>
+                  <td class="py-2.5 text-right shrink-0">
+                    ${settled
+                      ? `<button onclick="setConflictStatus('${esc(c.ID)}', false)" class="px-2.5 py-1.5 rounded-lg card-sub text-[11px] font-semibold">Settled (Reopen)</button>`
+                      : `<button onclick="setConflictStatus('${esc(c.ID)}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 text-[11px] font-bold">Mark Settled</button>`}
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ENGINEERING SUBMITTALS RADAR -->
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-extrabold text-base lg:text-lg">Engineering Submittals Radar (${eng.length} synced)</h2>
+            <p class="text-xs txt-muted">Auto-synced from MS Log, MAS Civil, MAS MEP & TQ Register — sorted by longest aging</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${['Bottlenecks','Closed','All'].map(f => `<button onclick="STATE.engFilter='${f}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f}</button>`).join('')}
+            <select onchange="STATE.engType=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
+              ${types.map(t => `<option value="${esc(t)}" ${STATE.engType===t?'selected':''}>${esc(t)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        ${engFiltered.length ? `<div class="overflow-x-auto max-h-[480px] overflow-y-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bdr txt-muted text-left">
+              <th class="py-2 pr-3">Type</th><th class="py-2 pr-3">Reference</th><th class="py-2 pr-3">Title</th><th class="py-2 pr-3">Submitted</th><th class="py-2 pr-3">Status</th><th class="py-2 pr-3">Aging</th><th class="py-2">File</th>
+            </tr></thead>
+            <tbody class="divide-y bdr">
+              ${engFiltered.slice(0, 120).map(e => `<tr>
+                <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-bold text-[10px]">${esc(e.Type)}</span></td>
+                <td class="py-2 pr-3 font-mono font-semibold whitespace-nowrap">${esc(e.Ref)}</td>
+                <td class="py-2 pr-3 max-w-md">${esc(e.Title)}</td>
+                <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(e.SubmittedDate || '—')}</td>
+                <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${badgeClass(e.Status)}">${esc(e.Status)}</span></td>
+                <td class="py-2 pr-3 font-bold ${num(e.AgingDays)>14 && isBottleneckStatus(e.Status)?'text-rose-400':''}">${num(e.AgingDays)}d</td>
+                <td class="py-2">${e.DriveLink ? `<a href="${esc(e.DriveLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">Hit <b>Sync</b> in the top bar once to populate Engineering Radar from your live logs.</div>`}
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================================
+   VIEW 6: ANALYTICS & HISTORY
+============================================================================ */
+function viewAnalytics() {
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Analytics & Site Trends</h1>
+        <p class="text-xs txt-muted">Historical manpower, subcontractor effort, disposal vs. Be'ah cap, and gate traffic</p>
+      </div>
+      <div class="flex gap-1.5">
+        ${[7, 30, 90, 999].map(n => `<button onclick="STATE.trendDays=${n};render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.trendDays===n?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${n===999?'All':n+'D'}</button>`).join('')}
+      </div>
+    </div>
+
+    <div class="grid xl:grid-cols-2 gap-4">
+      <div class="card p-4">
+        <h3 class="font-bold text-sm mb-3">Daily Manpower & Subcontractor Hours</h3>
+        <div class="h-64"><canvas id="chartManpower"></canvas></div>
+      </div>
+      <div class="card p-4">
+        <h3 class="font-bold text-sm mb-3">Disposal Trips (Work Record) vs. Gate Excavated & Be'ah Cap (6)</h3>
+        <div class="h-64"><canvas id="chartDisposal"></canvas></div>
+      </div>
+    </div>
+
+    <div class="card p-4">
+      <h3 class="font-bold text-sm mb-3">Gate Pass Total Movements</h3>
+      <div class="h-56"><canvas id="chartGate"></canvas></div>
+    </div>
+  `;
+}
+
+function mountCharts() {
+  Object.values(CHARTS).forEach(c => c && c.destroy());
+  CHARTS = {};
+  const rows = (DB.daily || []).slice(-STATE.trendDays);
+  const labels = rows.map(r => r.Date ? r.Date.slice(5) : '');
+  const isSun = document.documentElement.classList.contains('sunlight');
+  const gridColor = isSun ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.12)';
+  const tickColor = isSun ? '#475569' : '#94a3b8';
+  const baseOpts = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } } },
+    scales: { x: { grid: { display: false }, ticks: { color: tickColor, font: { size: 10 } } }, y: { grid: { color: gridColor }, ticks: { color: tickColor, font: { size: 10 } } } }
+  };
+
+  const c1 = document.getElementById('chartManpower');
+  if (c1) CHARTS.m = new Chart(c1, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'AHT Staff & Workers', data: rows.map(r => num(r.TotalPresent)), backgroundColor: '#3b82f6', borderRadius: 4, yAxisID: 'y' },
+        { label: 'Subcon Hours', data: rows.map(r => num(r.SubconHours)), type: 'line', borderColor: '#06b6d4', backgroundColor: 'rgba(6,182,212,0.15)', tension: 0.3, yAxisID: 'y1' }
+      ]
+    },
+    options: { ...baseOpts, scales: { ...baseOpts.scales, y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#06b6d4', font: { size: 10 } } } } }
+  });
+
+  const c2 = document.getElementById('chartDisposal');
+  if (c2) CHARTS.d = new Chart(c2, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Dredged (WR)', data: rows.map(r => num(r.DredgedTrips)), backgroundColor: '#f59e0b', borderRadius: 4 },
+        { label: 'Debris (WR)', data: rows.map(r => num(r.DebrisTrips)), backgroundColor: '#6366f1', borderRadius: 4 },
+        { label: 'Gate Excavated', data: rows.map(r => num(r.GateExcavated)), type: 'line', borderColor: '#10b981', tension: 0.25 },
+        { label: "Be'ah Cap (6)", data: rows.map(() => 6), type: 'line', borderColor: '#ef4444', borderDash: [5,5], pointRadius: 0 }
+      ]
+    },
+    options: baseOpts
+  });
+
+  const c3 = document.getElementById('chartGate');
+  if (c3) CHARTS.g = new Chart(c3, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{ label: 'Total Gate Entries', data: rows.map(r => num(r.GateEntries)), borderColor: '#8b5cf6', backgroundColor: 'rgba(139,92,246,0.18)', fill: true, tension: 0.3 }]
+    },
+    options: baseOpts
+  });
+}
+
+/* ============================================================================
+   PARTY 360 ACCOUNTABILITY DRAWER
+============================================================================ */
+function openPartyDrawer(party) {
+  if (!DB) return;
+  const kw = party.toLowerCase().split(' ')[0];
+  const match = obj => JSON.stringify(obj).toLowerCase().includes(kw);
+  const items = (DB.items || []).filter(i => i.Status === 'Open' && match(i));
+  const confs = (DB.conflicts || []).filter(c => c.Status !== 'Settled' && match(c));
+  const gates = (DB.gate || []).filter(g => g.Date === STATE.date && match(g));
+  const acts = (DB.activities || []).filter(a => a.Date === STATE.date && match(a));
+
+  document.getElementById('drawerTitle').textContent = party;
+  document.getElementById('drawerBody').innerHTML = `
+    <div class="grid grid-cols-3 gap-2 text-center">
+      <div class="card-sub p-2.5"><div class="text-lg font-extrabold text-amber-400">${items.length}</div><div class="text-[10px] txt-muted">Open Follow-ups</div></div>
+      <div class="card-sub p-2.5"><div class="text-lg font-extrabold text-rose-400">${confs.length}</div><div class="text-[10px] txt-muted">Open Conflicts</div></div>
+      <div class="card-sub p-2.5"><div class="text-lg font-extrabold text-blue-400">${gates.length}</div><div class="text-[10px] txt-muted">Gate (${STATE.date.slice(5)})</div></div>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="text-xs font-bold uppercase txt-muted">Open Follow-ups (${items.length})</h3>
+      ${items.map(i => `<div class="card-sub p-3 text-xs space-y-1.5">
+        <div class="flex justify-between"><span class="font-bold text-blue-400">${esc(i.ID)} · ${esc(i.Owner)}</span><button onclick="toggleItemDone('${esc(i.ID)}', true);openPartyDrawer('${esc(party)}')" class="text-emerald-400 font-bold hover:underline">Mark Done</button></div>
+        <div>${esc(i.Item)}</div>
+      </div>`).join('') || '<div class="text-xs txt-muted">None open.</div>'}
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="text-xs font-bold uppercase txt-muted">Open Conflicts (${confs.length})</h3>
+      ${confs.map(c => `<div class="card-sub p-3 text-xs space-y-1">
+        <div class="font-bold text-rose-400">${esc(c.ID)} · ${esc(c.Topic)}</div>
+        <div class="txt-muted">${esc(c['One record says'])} vs. ${esc(c['Other record says'])}</div>
+      </div>`).join('') || '<div class="text-xs txt-muted">No active conflicts.</div>'}
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="text-xs font-bold uppercase txt-muted">Work Record on ${esc(STATE.date)} (${acts.length})</h3>
+      ${acts.map(a => `<div class="card-sub p-3 text-xs"><div class="font-semibold">${esc(a.Description || a.Activity)}</div><div class="txt-muted">${esc(a.Location)} · Qty: ${esc(a.Quantity||'—')} ${esc(a.Unit)}</div></div>`).join('') || '<div class="text-xs txt-muted">No rows logged on selected date.</div>'}
+    </div>
+  `;
+  document.getElementById('drawerBackdrop').classList.remove('hidden');
+  document.getElementById('partyDrawer').classList.add('drawer-enter');
+  lucide.createIcons();
+}
+
+function closePartyDrawer() {
+  document.getElementById('partyDrawer').classList.remove('drawer-enter');
+  document.getElementById('drawerBackdrop').classList.add('hidden');
+}
+
+/* ============================================================================
+   INTERACTIVE OPTIMISTIC MUTATIONS
+============================================================================ */
+async function toggleItemDone(id, isDone) {
+  const row = (DB.items || []).find(x => x.ID === id);
+  if (!row) return;
+  const note = isDone ? (prompt('Optional completion note (leave blank to skip):') || '') : '';
+  row.Status = isDone ? 'Done' : 'Open';
+  row.DoneDate = isDone ? todayIso() : '';
+  if (note) row.DoneNote = note;
+  localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+  render();
+  toast(isDone ? `${id} marked Done — syncing…` : `${id} reopened — syncing…`);
+  try {
+    const res = await apiPost('updateItem', { id, status: row.Status, note, actionLabel: isDone ? 'Done' : 'Reopened' });
+    DB.items = res.items;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    render();
+  } catch (e) { toast('Sync failed: ' + e.message, true); }
+}
+
+async function snoozeItem(id, days) {
+  const until = addDays(todayIso(), days);
+  const row = (DB.items || []).find(x => x.ID === id);
+  if (row) { row.SnoozeUntil = until; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  toast(`${id} snoozed to ${until}`);
+  try {
+    const res = await apiPost('updateItem', { id, snoozeUntil: until, actionLabel: `Snoozed +${days}d` });
+    DB.items = res.items;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+  } catch (e) { toast('Snooze sync failed: ' + e.message, true); }
+}
+
+async function setConflictStatus(id, settled) {
+  const note = settled ? (prompt('Resolution note (optional):') || 'Settled via dashboard') : '';
+  const row = (DB.conflicts || []).find(x => x.ID === id);
+  if (row) { row.Status = settled ? 'Settled' : 'Open'; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  toast(settled ? `${id} marked Settled` : `${id} reopened`);
+  try {
+    const res = await apiPost('setConflict', { id, settled, note });
+    DB.conflicts = res.conflicts;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    render();
+  } catch (e) { toast('Conflict sync failed: ' + e.message, true); }
+}
+
+async function setActivityStatus(id, status) {
+  const row = (DB.activitiesMaster || []).find(x => x.ID === id);
+  if (row) { row.Status = status; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  toast(`${id} → ${status}`);
+  try {
+    const res = await apiPost('saveActivity', { id, status, showDaily: status === 'Active' ? 'TRUE' : 'FALSE' });
+    DB.activitiesMaster = res.activitiesMaster;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    render();
+  } catch (e) { toast('Activity update failed: ' + e.message, true); }
+}
+
+async function promoteInboxItem(id) {
+  const item = (DB.inbox || []).find(x => x.ID === id);
+  if (!item) return;
+  item.Promoted = 'TRUE';
+  localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+  render();
+  toast('Promoting to Follow-ups…');
+  try {
+    const res = await apiPost('promoteInbox', { id: item.ID, party: item.Party, source: item.Source, summary: item.Summary });
+    DB.items = res.items;
+    DB.inbox = res.inbox;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    render();
+    toast(`Created Follow-up ${res.itemId}`);
+  } catch (e) { toast('Promote failed: ' + e.message, true); }
+}
+
+async function convertMeetingAction(meetingId, text) {
+  toast('Creating Follow-up…');
+  try {
+    const res = await apiPost('convertActionToItem', { meetingId, item: text, owner: 'Mahmood' });
+    DB.items = res.items;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    render();
+    toast(`Added ${res.id} to Follow-ups!`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleMeetingDone(id, status) {
+  const m = (DB.meetings || []).find(x => x.ID === id);
+  if (m) { m.Status = status; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  try {
+    const res = await apiPost('saveMeeting', { id, status });
+    DB.meetings = res.meetings;
+    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ============================================================================
+   MODALS: SETUP, QUICK ADD & EDIT ACTIVITY
+============================================================================ */
+function openModal(title, html) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html;
+  const r = document.getElementById('modalRoot');
+  r.classList.remove('hidden'); r.classList.add('flex');
+  lucide.createIcons();
+}
+function closeModal() {
+  const r = document.getElementById('modalRoot');
+  r.classList.add('hidden'); r.classList.remove('flex');
+}
+
+function openSetupModal() {
+  openModal('Connect 1206 Backend API', `
+    <p class="text-xs txt-muted">Paste your Google Apps Script Web App URL (deployed with access: <b>Anyone</b>) and your <b>DASHBOARD_KEY</b> PIN.</p>
+    <div><label class="text-xs font-semibold">Web App URL</label>
+      <input id="cfgUrl" value="${esc(CFG.url)}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" /></div>
+    <div><label class="text-xs font-semibold">Dashboard PIN (DASHBOARD_KEY)</label>
+      <input id="cfgKey" type="password" value="${esc(CFG.key)}" placeholder="Your secret PIN" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" /></div>
+    <button onclick="saveSetup()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Save & Connect</button>
+  `);
+}
+
+function saveSetup() {
+  CFG = { url: document.getElementById('cfgUrl').value.trim(), key: document.getElementById('cfgKey').value.trim() };
+  localStorage.setItem(LS_CFG, JSON.stringify(CFG));
+  closeModal();
+  loadBootstrap(false);
+}
+
+function openQuickAdd(mode) {
+  const tabs = `
+    <div class="flex gap-1.5 mb-2">
+      <button onclick="openQuickAdd('followup')" class="flex-1 py-2 rounded-xl text-xs font-bold ${mode==='followup'?'bg-blue-600 text-white':'card-sub txt-muted'}">Follow-up</button>
+      <button onclick="openQuickAdd('meeting')" class="flex-1 py-2 rounded-xl text-xs font-bold ${mode==='meeting'?'bg-blue-600 text-white':'card-sub txt-muted'}">Meeting</button>
+      <button onclick="openQuickAdd('activity')" class="flex-1 py-2 rounded-xl text-xs font-bold ${mode==='activity'?'bg-blue-600 text-white':'card-sub txt-muted'}">Activity</button>
+    </div>`;
+
+  if (mode === 'followup') {
+    openModal('Quick Add — Follow-up / Reminder', tabs + `
+      <div><label class="text-xs font-semibold">What needs to be done?</label><textarea id="qaItem" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g., Chase Masirah for revised quay wall drawing"></textarea></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs font-semibold">Owner / Party</label><input id="qaOwner" value="Mahmood" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+        <div><label class="text-xs font-semibold">Due Date</label><input id="qaDue" type="date" value="${todayIso()}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      </div>
+      <div><label class="text-xs font-semibold">Priority</label>
+        <select id="qaPrio" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"><option>Critical</option><option selected>High</option><option>Med</option><option>Low</option></select></div>
+      <button onclick="submitQuickFollowup()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save to Google Sheet</button>
+    `);
+  } else if (mode === 'meeting') {
+    openModal('Quick Add — Meeting', tabs + `
+      <div><label class="text-xs font-semibold">Meeting Title</label><input id="qmTitle" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="e.g., Piling Coordination with Geo Building" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs font-semibold">Date</label><input id="qmDate" type="date" value="${todayIso()}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+        <div><label class="text-xs font-semibold">Time</label><input id="qmTime" type="time" value="10:00" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      </div>
+      <div><label class="text-xs font-semibold">Attendees / Parties</label><input id="qmParties" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="AHT, Masirah, L&V" /></div>
+      <div><label class="text-xs font-semibold">Agenda</label><textarea id="qmAgenda" rows="2" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"></textarea></div>
+      <div><label class="text-xs font-semibold">Action Items (separate with ;)</label><input id="qmActions" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="Action 1; Action 2" /></div>
+      <button onclick="submitQuickMeeting()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save Meeting</button>
+    `);
+  } else {
+    openModal('Quick Add — Site Activity Package', tabs + `
+      <div><label class="text-xs font-semibold">Activity Name</label><input id="qacName" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="e.g., Pier PC-3 Pile Cap Concrete Pour" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs font-semibold">Package</label><select id="qacPkg" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"><option>Marine</option><option>Piling</option><option>Substructure</option><option>Bridge</option><option>MEP</option><option>Civil</option></select></div>
+        <div><label class="text-xs font-semibold">Unit</label><input id="qacUnit" value="%" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="%, trips, m3, nos" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs font-semibold">Planned Qty</label><input id="qacPlan" type="number" value="100" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+        <div><label class="text-xs font-semibold">Target Date</label><input id="qacTarget" type="date" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      </div>
+      <div><label class="text-xs font-semibold">Auto-sync Keyword (optional, matches Work Record)</label><input id="qacKw" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="e.g., dredg, pile, concrete" /></div>
+      <button onclick="submitQuickActivity()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Add Activity</button>
+    `);
+  }
+}
+
+function openEditActivity(id) {
+  const a = (DB.activitiesMaster || []).find(x => x.ID === id);
+  if (!a) return;
+  openModal(`Update ${a.ID} — ${a.Name}`, `
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Actual (${esc(a.Unit)})</label><input id="eaAct" type="number" value="${num(a.Actual)}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      <div><label class="text-xs font-semibold">Planned (${esc(a.Unit)})</label><input id="eaPlan" type="number" value="${num(a.Planned)}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <div><label class="text-xs font-semibold">Status</label>
+      <select id="eaSt" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none">
+        ${['Active','Upcoming','On Hold','Completed'].map(s => `<option ${a.Status===s?'selected':''}>${s}</option>`).join('')}
+      </select></div>
+    <div><label class="text-xs font-semibold">Notes</label><textarea id="eaNotes" rows="2" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none">${esc(a.Notes)}</textarea></div>
+    <button onclick="submitEditActivity('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save Changes</button>
+  `);
+}
+
+async function submitQuickFollowup() {
+  const item = document.getElementById('qaItem').value.trim();
+  if (!item) return toast('Enter a description first', true);
+  const payload = { item, owner: document.getElementById('qaOwner').value.trim() || 'Mahmood', due: document.getElementById('qaDue').value, priority: document.getElementById('qaPrio').value };
+  closeModal(); toast('Saving follow-up…');
+  try {
+    const res = await apiPost('addItem', payload);
+    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    toast(`Saved ${res.id}`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function submitQuickMeeting() {
+  const title = document.getElementById('qmTitle').value.trim();
+  if (!title) return toast('Enter a title', true);
+  const payload = {
+    title, date: document.getElementById('qmDate').value, time: document.getElementById('qmTime').value,
+    parties: document.getElementById('qmParties').value, agenda: document.getElementById('qmAgenda').value,
+    actionItems: document.getElementById('qmActions').value, status: 'Upcoming'
+  };
+  closeModal(); toast('Saving meeting…');
+  try {
+    const res = await apiPost('saveMeeting', payload);
+    DB.meetings = res.meetings; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    toast('Meeting added');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function submitQuickActivity() {
+  const name = document.getElementById('qacName').value.trim();
+  if (!name) return toast('Enter activity name', true);
+  const payload = {
+    name, pkg: document.getElementById('qacPkg').value, unit: document.getElementById('qacUnit').value,
+    planned: document.getElementById('qacPlan').value, targetDate: document.getElementById('qacTarget').value,
+    matchKeyword: document.getElementById('qacKw').value, status: 'Active'
+  };
+  closeModal(); toast('Adding activity…');
+  try {
+    const res = await apiPost('saveActivity', payload);
+    DB.activitiesMaster = res.activitiesMaster; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    toast('Activity added');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function submitEditActivity(id) {
+  const payload = {
+    id, actual: Number(document.getElementById('eaAct').value), planned: Number(document.getElementById('eaPlan').value),
+    status: document.getElementById('eaSt').value, notes: document.getElementById('eaNotes').value
+  };
+  closeModal(); toast('Updating activity…');
+  try {
+    const res = await apiPost('saveActivity', payload);
+    DB.activitiesMaster = res.activitiesMaster; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    toast('Activity updated');
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ============================================================================
+   1-TAP EXECUTIVE BRIEF COPY
+============================================================================ */
+function copyExecutiveBrief() {
+  if (!DB) return;
+  const d = STATE.date;
+  const s = (DB.daily || []).find(x => x.Date === d) || {};
+  const openItems = (DB.items || []).filter(i => i.Status === 'Open');
+  const openConf = (DB.conflicts || []).filter(c => c.Status !== 'Settled');
+  const rr = (DB.engineering || []).filter(e => /revise|reject/i.test(e.Status)).length;
+  const text = [
+    `*Project 1206 — Muttrah Square Daily Pulse (${fmtDateLong(d)})*`,
+    `• Manpower: ${num(s.TotalPresent)} present (Staff ${num(s.StaffPresent)}, Workers ${num(s.WorkersPresent)}) | Subcon: ${num(s.SubconHours)} hrs`,
+    `• Disposal Trips: ${num(s.DisposalTrips)} (Dredged ${num(s.DredgedTrips)} / Cap ${num(s.DisposalLimit||6)}) | Gate Excavated: ${num(s.GateExcavated)}`,
+    `• Gate Entries: ${num(s.GateEntries)} | Work Record Lines: ${num(s.Activities)}`,
+    `• Open Follow-ups: ${openItems.length} | Open Conflicts: ${openConf.length} | R&R Submittals: ${rr}`
+  ].join('\n');
+  navigator.clipboard.writeText(text).then(() => toast('Executive brief copied to clipboard!'));
+}
+
+/* ============================================================================
+   BOOT
+============================================================================ */
+if (localStorage.getItem(LS_THEME) === 'sunlight') document.documentElement.classList.add('sunlight');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
+if (DB) {
+  const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
+  STATE.date = rich.length ? rich[rich.length - 1] : ((DB.daily || []).slice(-1)[0]?.Date || todayIso());
+  document.getElementById('datePicker').value = STATE.date;
+  updateHeaderStatus();
+  render();
+  loadBootstrap(true);
+} else {
+  renderNav();
+  if (CFG.url && CFG.key) loadBootstrap(false);
+  else renderDisconnected();
+}
+</script>
+</body>
+</html>
