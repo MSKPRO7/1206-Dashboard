@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1206 Command" />
   <link rel="manifest" href="./manifest.json" />
-  <title>1206 Muttrah Square — Command Center v5.5</title>
+  <title>1206 Muttrah Square — Command Center v5.5.3</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -54,7 +54,7 @@
     <div class="h-10 w-10 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center shadow-lg shadow-blue-600/30 text-sm">1206</div>
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-[11px] txt-muted">Command Center v5.5</div>
+      <div class="text-[11px] txt-muted">Command Center v5.5.3</div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -211,6 +211,25 @@ const TABS = [
   { id: 'meetings', label: 'Meetings', short: 'Meetings', icon: 'calendar' },
   { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' }
 ];
+
+/* ---------- v5.5.3 MAIL TAG RULES (edit here) ----------
+   Checked against sender + subject + snippet. First matches win, 1 to 3 tags, none if nothing matches.
+   'i' = ignore case. Short codes (IR, MR, PO, MS-, SD-) are case-sensitive on purpose. */
+const MAIL_TAG_RULES = [
+  ['[Marine]', /masirah|quay|precast block|diving|marine|breakwater|dredg/i],
+  ['[Pile]',   /\bpil(e|es|ing)\b|geobuilding|dewatering/i],
+  ['[MAS]',    /\bMAS\b|material approval/i],
+  ['[MS]',     /method statement|\bMS-/i],
+  ['[SD]',     /shop drawing|\bSD-/i],
+  ['[QC]',     /\btest|\blab\b|laboratory|\bITP\b|\bIR\b|\bNCR\b|sieve|inspection request/i],
+  ['[MEP]',    /\bMEP\b|electrical|lighting|cctv|irrigation|hvac|plumbing/i],
+  ['[PROC]',   /quotation|\bLPO\b|\bMR\b|\bPO\b|vendor|supplier|purchase order|material request/i],
+  ['[DC]',     /letter|transmittal|\bMoM\b|minutes of meeting|document control/i]
+];
+function mailTags(text) {
+  const t = String(text || '');
+  return MAIL_TAG_RULES.filter(r => r[1].test(t)).map(r => r[0]).slice(0, 3);
+}
 
 /* ============================================================================
    HELPERS
@@ -625,11 +644,7 @@ function viewToday() {
           </div>
           ${inboxOpen.length ? inboxOpen.map(x => `
             <div class="card-sub p-3 space-y-2">
-              <div class="flex items-center justify-between gap-2 text-[11px]">
-                <span class="font-bold text-blue-400">${esc(x.Source)} · ${esc(x.Party)}</span>
-                <span class="txt-muted">${esc(x.Date)}</span>
-              </div>
-              <p class="text-xs leading-relaxed">${esc(x.Summary)}</p>
+              ${inboxBody(x)}
               <div class="flex gap-2">
                 <button onclick="promoteInboxItem('${esc(x.ID)}')" class="flex-1 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1">
                   <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> Promote
@@ -1834,6 +1849,27 @@ function copyExecutiveBrief() {
   navigator.clipboard.writeText(lines.join('\n')).then(() => toast('Executive brief copied to clipboard!'));
 }
 
+/* ---------- v5.5.3: Inbox cards = sender, subject, short snippet, tags (no links) ---------- */
+const URL_RE = /https?:\/\/[^\s|<>"']+/g;
+function textNoLinks(t) {
+  return String(t == null ? '' : t).replace(URL_RE, '').replace(/(\s*\|\s*)+$/, '').replace(/\|\s*\|/g, '|').replace(/\s{2,}/g, ' ').trim();
+}
+function inboxBody(x) {
+  const clean = textNoLinks(x.Summary);
+  const parts = clean.split(/\s+\|\s+/);
+  const subject = parts.length > 1 ? parts[0] : '';
+  let snippet = (parts.length > 1 ? parts.slice(1).join(' | ') : clean).trim();
+  if (snippet.length > 180) snippet = snippet.slice(0, 179).trim() + '…';
+  const tags = mailTags([x.Party, clean].join(' '));
+  return `<div class="flex items-center justify-between gap-2 text-[11px]">
+      <span class="font-bold text-blue-400">${esc(x.Source)} · ${esc(x.Party)}</span>
+      <span class="txt-muted">${esc(x.Date)}</span>
+    </div>
+    ${tags.length ? `<div class="flex flex-wrap gap-1">${tags.map(t => `<span class="text-[11px] px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(t)}</span>`).join('')}</div>` : ''}
+    ${subject ? `<div class="text-xs font-semibold leading-snug">${esc(subject)}</div>` : ''}
+    ${snippet ? `<p class="text-xs leading-relaxed txt-muted">${esc(snippet)}</p>` : ''}`;
+}
+
 /* ============================================================================
    v5.5 MY DAY — To Do history from Day_Log (no To Do done button here)
 ============================================================================ */
@@ -1878,12 +1914,12 @@ function dayTaskRow(r, showDone) {
   const overdue = !done && r.DueDate && r.DueDate < (STATE.dayDate || serverToday());
   return `<div class="card-sub rounded-xl p-3 space-y-1 ${done && !showDone ? 'opacity-65' : ''}">
     <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-      ${r.TaskRef ? `<span class="font-mono font-bold text-blue-400">${esc(r.TaskRef)}</span>` : ''}
+      <span class="font-semibold txt-muted">${esc(r.List || '')}</span>
       ${tags.map(t => `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(t)}</span>`).join('')}
       ${r.DueDate ? `<span class="${overdue ? 'text-rose-400 font-semibold' : 'txt-muted'}">Due ${esc(r.DueDate)}${overdue ? ' (overdue)' : ''}</span>` : ''}
       ${done ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 font-semibold">Done ${esc(r.CompletedOn || r.Date)}</span>` : ''}
     </div>
-    <div class="text-sm font-medium leading-snug">${esc(r.Title || r.TaskRef)}</div>
+    <div class="text-sm font-medium leading-snug">${esc(String(r.Title || '').replace(/^\s*(\[[^\]]{1,12}\]\s*)+/, '') || r.Title || 'Untitled task')}</div>
     ${done && r.Evidence ? `<div class="text-xs text-emerald-400">Evidence: ${esc(r.Evidence)}</div>` : ''}
     ${r.Source ? `<div class="text-[11px] txt-muted">Source: ${esc(r.Source)}</div>` : ''}
   </div>`;
