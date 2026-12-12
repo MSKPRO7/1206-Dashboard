@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1206 Command" />
   <link rel="manifest" href="./manifest.json" />
-  <title>1206 Muttrah Square — Command Center v5.1</title>
+  <title>1206 Muttrah Square — Command Center v5.5</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -54,7 +54,7 @@
     <div class="h-10 w-10 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center shadow-lg shadow-blue-600/30 text-sm">1206</div>
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-[11px] txt-muted">Command Center v5.1</div>
+      <div class="text-[11px] txt-muted">Command Center v5.5</div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -176,8 +176,9 @@ const LS_THEME = 'p1206_theme_v4';
 let CFG = JSON.parse(localStorage.getItem(LS_CFG) || '{"url":"","key":""}');
 let DB = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
 let STATE = {
-  tab: 'today',
+  tab: 'myday',
   date: '',
+  dayDate: '', // v5.5 My Day date (blank = today)
   search: '',
   commercial: false, // Hidden by default — 1 tap to reveal
   actFilter: 'Active',
@@ -200,7 +201,8 @@ let STATE = {
 let CHARTS = {};
 
 const TABS = [
-  { id: 'today', label: 'Today', short: 'Today', icon: 'layout-dashboard' },
+  { id: 'myday', label: 'My Day', short: 'My Day', icon: 'list-checks' },
+  { id: 'today', label: 'Site Today', short: 'Site', icon: 'layout-dashboard' },
   { id: 'schedule', label: 'Schedule & Future', short: 'Schedule', icon: 'calendar-clock' },
   { id: 'procurement', label: 'Procurement', short: 'Procure', icon: 'package-search' },
   { id: 'engineering', label: 'Eng, QA & Audit', short: 'Eng/QA', icon: 'shield-alert' },
@@ -273,10 +275,11 @@ function badgeClass(st) {
 /* ============================================================================
    API LAYER (CORS-safe text/plain POST + GET bootstrap)
 ============================================================================ */
-async function apiGet(action) {
+async function apiGet(action, params) {
   if (!CFG.url || !CFG.key) throw new Error('Not configured');
   const sep = CFG.url.includes('?') ? '&' : '?';
-  const res = await fetch(`${CFG.url}${sep}action=${encodeURIComponent(action)}&key=${encodeURIComponent(CFG.key)}`);
+  const extra = Object.entries(params || {}).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('');
+  const res = await fetch(`${CFG.url}${sep}action=${encodeURIComponent(action)}&key=${encodeURIComponent(CFG.key)}${extra}`);
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || 'API error');
   return data;
@@ -322,14 +325,14 @@ async function loadBootstrap(silent) {
 async function triggerLiveSync() {
   if (!CFG.url || !CFG.key) return openSetupModal();
   setSyncing(true);
-  toast('Running full v5.0 sync (Site, Gate, Logs, Procurement, Weekly .xlsx + Audit)…');
+  toast('Running full sync (Site, Gate, Logs, Procurement, Weekly .xlsx + Audit)…');
   try {
     const data = await apiPost('triggerSync', {});
     DB = data;
     localStorage.setItem(LS_CACHE, JSON.stringify(DB));
     updateHeaderStatus();
     render();
-    toast('Full v5.0 sync & audit complete!');
+    toast('Full sync & audit complete!');
   } catch (err) {
     toast('Sync error: ' + err.message, true);
   } finally {
@@ -424,7 +427,8 @@ function render() {
   renderNav();
   if (!DB) { renderDisconnected(); lucide.createIcons(); return; }
   const root = document.getElementById('appMain');
-  if (STATE.tab === 'today') root.innerHTML = viewToday();
+  if (STATE.tab === 'myday') root.innerHTML = viewMyDay();
+  else if (STATE.tab === 'today') root.innerHTML = viewToday();
   else if (STATE.tab === 'schedule') { root.innerHTML = viewSchedule(); setTimeout(mountSCurveChart, 30); }
   else if (STATE.tab === 'procurement') root.innerHTML = viewProcurement();
   else if (STATE.tab === 'engineering') root.innerHTML = viewEngineering();
@@ -439,7 +443,7 @@ function renderDisconnected(err) {
   document.getElementById('appMain').innerHTML = `
     <div class="max-w-lg mx-auto mt-10 card p-6 text-center space-y-4">
       <div class="h-14 w-14 mx-auto rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center"><i data-lucide="plug" class="w-7 h-7"></i></div>
-      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v5.0</h1>
+      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v5.5</h1>
       <p class="text-sm txt-muted">Enter your Google Apps Script Web App URL and secret PIN once. Stored only on this device—zero secrets in GitHub.</p>
       ${err ? `<div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs">${esc(err)}</div>` : ''}
       <button onclick="openSetupModal()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Configure Backend API</button>
@@ -1300,7 +1304,7 @@ function viewFollowups() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Follow-ups & Team Reminders</h1>
-        <p class="text-xs txt-muted">1-tap Done or Snooze writes straight back to your Google Sheet (new items use APP-1 IDs)</p>
+        <p class="text-xs txt-muted">Done needs evidence; Done and Snooze write straight back to your Google Sheet (new items use APP-1 IDs)</p>
       </div>
       <button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
         <i data-lucide="plus" class="w-4 h-4"></i> Add Follow-up
@@ -1333,6 +1337,7 @@ function viewFollowups() {
             </div>
             <div class="text-sm font-medium leading-snug ${done ? 'line-through txt-muted' : ''}">${esc(i.Item)}</div>
             ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(i.DoneNote)} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
+            ${i.Evidence ? `<div class="text-xs text-emerald-400">Evidence: ${esc(i.Evidence)} ${i.EvidenceDate ? `(${esc(i.EvidenceDate)})` : ''}</div>` : ''}
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             ${!done ? `
@@ -1554,17 +1559,25 @@ function closePartyDrawer() {
 async function toggleItemDone(id, isDone) {
   const row = (DB.items || []).find(x => x.ID === id);
   if (!row) return;
-  const note = isDone ? (prompt('Optional completion note (leave blank to skip):') || '') : '';
+  let evidence = '';
+  if (isDone) {
+    evidence = String(prompt('Evidence needed to mark Done, e.g. "Replied 11 Dec, sent mail" or "Letter AHT-xxx issued":', row.Evidence || '') || '').trim();
+    if (!evidence) { toast('Not marked Done: evidence is needed.', true); return; }
+  }
+  const note = '';
   row.Status = isDone ? 'Done' : 'Open';
+  if (evidence) { row.Evidence = evidence; row.EvidenceDate = todayIso(); }
   row.DoneDate = isDone ? todayIso() : '';
   if (note) row.DoneNote = note;
   localStorage.setItem(LS_CACHE, JSON.stringify(DB));
   render();
   toast(isDone ? `${id} marked Done — syncing…` : `${id} reopened — syncing…`);
   try {
-    const res = await apiPost('updateItem', { id, status: row.Status, note, actionLabel: isDone ? 'Done' : 'Reopened' });
+    const payload = { id, status: row.Status, actionLabel: isDone ? 'Done' : 'Reopened' };
+    if (evidence) { payload.evidence = evidence; payload.evidenceDate = todayIso(); }
+    const res = await apiPost('updateItem', payload);
     DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
-  } catch (e) { toast('Sync failed: ' + e.message, true); }
+  } catch (e) { toast('Sync failed: ' + e.message, true); loadBootstrap(true); }
 }
 
 async function snoozeItem(id, days) {
@@ -1820,6 +1833,187 @@ function copyExecutiveBrief() {
   }
   navigator.clipboard.writeText(lines.join('\n')).then(() => toast('Executive brief copied to clipboard!'));
 }
+
+/* ============================================================================
+   v5.5 MY DAY — To Do history from Day_Log (no To Do done button here)
+============================================================================ */
+const localIso = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+const serverToday = () => (DB && DB.today) || localIso();
+const LIST_ORDER = ['Tasks', 'Follow up', 'Site Team', 'Meetings', 'Notes'];
+const DAY_CACHE = {};
+
+function tagsOf(r) {
+  const m = String((r.Tags || '') + ' ' + (r.Tags ? '' : (r.Title || ''))).match(/\[[^\]]{1,12}\]/g);
+  return m && m.length ? [...new Set(m)] : [];
+}
+
+function setDayDate(iso) { if (!iso) return; STATE.dayDate = iso; render(); }
+function shiftDayDate(delta) { setDayDate(addDays(STATE.dayDate || serverToday(), delta)); }
+
+async function fetchDay(d) {
+  if (DAY_CACHE[d] && DAY_CACHE[d] !== 'loading') return;
+  DAY_CACHE[d] = 'loading';
+  try {
+    const res = await apiGet('dayLog', { date: d });
+    DAY_CACHE[d] = res.rows || [];
+  } catch (e) {
+    DAY_CACHE[d] = [];
+    toast('Could not load ' + d + ': ' + e.message, true);
+  }
+  if (STATE.tab === 'myday' && (STATE.dayDate || serverToday()) === d) render();
+}
+
+function dayRows(d) {
+  const recent = DB.dayLog || [];
+  const oldest = addDays(serverToday(), -14);
+  if (d >= oldest) return recent;
+  if (!DAY_CACHE[d]) { fetchDay(d); return null; }
+  if (DAY_CACHE[d] === 'loading') return null;
+  return DAY_CACHE[d].concat(recent);
+}
+
+function dayTaskRow(r, showDone) {
+  const done = r.Status === 'Done';
+  const tags = tagsOf(r);
+  const overdue = !done && r.DueDate && r.DueDate < (STATE.dayDate || serverToday());
+  return `<div class="card-sub rounded-xl p-3 space-y-1 ${done && !showDone ? 'opacity-65' : ''}">
+    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+      ${r.TaskRef ? `<span class="font-mono font-bold text-blue-400">${esc(r.TaskRef)}</span>` : ''}
+      ${tags.map(t => `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(t)}</span>`).join('')}
+      ${r.DueDate ? `<span class="${overdue ? 'text-rose-400 font-semibold' : 'txt-muted'}">Due ${esc(r.DueDate)}${overdue ? ' (overdue)' : ''}</span>` : ''}
+      ${done ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 font-semibold">Done ${esc(r.CompletedOn || r.Date)}</span>` : ''}
+    </div>
+    <div class="text-sm font-medium leading-snug">${esc(r.Title || r.TaskRef)}</div>
+    ${done && r.Evidence ? `<div class="text-xs text-emerald-400">Evidence: ${esc(r.Evidence)}</div>` : ''}
+    ${r.Source ? `<div class="text-[11px] txt-muted">Source: ${esc(r.Source)}</div>` : ''}
+  </div>`;
+}
+
+function groupedLists(rows, showDone) {
+  if (!rows.length) return '';
+  const byList = {};
+  rows.forEach(r => { const l = r.List || 'Other'; (byList[l] = byList[l] || []).push(r); });
+  const lists = Object.keys(byList).sort((a, b) => {
+    const ia = LIST_ORDER.indexOf(a), ib = LIST_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+  return lists.map(l => {
+    const byTag = {};
+    byList[l].forEach(r => { const t = tagsOf(r)[0] || 'No tag'; (byTag[t] = byTag[t] || []).push(r); });
+    const tagKeys = Object.keys(byTag).sort((a, b) => (a === 'No tag') - (b === 'No tag') || a.localeCompare(b));
+    return `<div class="card p-4 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-bold text-sm">${esc(l)}</h3><span class="text-[11px] txt-muted">${byList[l].length}</span></div>
+      ${tagKeys.map(t => `<div class="space-y-2">
+        <div class="text-[11px] font-semibold txt-muted uppercase tracking-wide">${esc(t)}</div>
+        ${byTag[t].sort((a, b) => String(a.DueDate || '9999').localeCompare(String(b.DueDate || '9999'))).map(r => dayTaskRow(r, showDone)).join('')}
+      </div>`).join('')}
+    </div>`;
+  }).join('');
+}
+
+function insightsBlock(d) {
+  const all = DB.insights || [];
+  let list = all.filter(x => String(x.Date || '').slice(0, 10) === d);
+  const isDayList = list.length > 0;
+  if (!isDayList) list = all.slice(0, 8);
+  if (STATE.search) list = list.filter(x => JSON.stringify(x).toLowerCase().includes(STATE.search));
+  return `<div class="card p-4 space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="sparkles" class="w-4 h-4 text-violet-400"></i> Insights</h3>
+      <span class="text-[11px] txt-muted">${isDayList ? 'For this day' : 'Latest'} · suggestions only</span>
+    </div>
+    ${list.map(x => `<div class="card-sub rounded-xl p-3 space-y-1">
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span class="font-semibold">${esc(x.Topic)}</span>
+        ${x.LinkedRef ? `<span class="font-mono text-blue-400">${esc(x.LinkedRef)}</span>` : ''}
+        <span class="txt-muted">· ${esc(x.Date)}</span>
+        <span class="ml-auto px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-400 font-semibold">${esc(x.Status || 'Suggested')}</span>
+      </div>
+      <div class="text-sm leading-snug">${esc(x.Finding)}</div>
+      ${x.Suggestion ? `<div class="text-xs text-amber-400">Suggestion: ${esc(x.Suggestion)}</div>` : ''}
+      ${x.Source ? `<div class="text-[11px] txt-muted">From: ${esc(x.Source)}</div>` : ''}
+    </div>`).join('') || '<div class="text-xs txt-muted">No insights yet. They appear after the hourly sync in working hours once GEMINI_API_KEY is set.</div>'}
+  </div>`;
+}
+
+function viewMyDay() {
+  const today = serverToday();
+  const d = STATE.dayDate || today;
+  const isToday = d === today, isPast = d < today;
+  const nav = `<div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">My Day</h1>
+        <p class="text-xs txt-muted">${esc(fmtDateLong(d))} · from your To Do lists via Day_Log</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button onclick="shiftDayDate(-1)" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold" title="Previous day">‹</button>
+        <input type="date" value="${esc(d)}" onchange="setDayDate(this.value)" class="card-sub rounded-xl px-2 py-1.5 text-xs font-semibold outline-none" />
+        <button onclick="shiftDayDate(1)" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold" title="Next day">›</button>
+        ${!isToday ? `<button onclick="setDayDate('${esc(today)}')" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Today</button>` : ''}
+      </div>
+    </div>`;
+
+  if (DB.dayLog === undefined) {
+    return nav + `<div class="card p-6 text-center text-xs txt-muted">Day_Log is not set up yet. In the Sheet run Dashboard → Set up v5.5 tabs, then deploy a new version.</div>`;
+  }
+  const rows = dayRows(d);
+  if (rows === null) return nav + `<div class="card p-6 text-center text-xs txt-muted">Loading ${esc(d)}…</div>` + insightsBlock(d);
+
+  const match = r => !STATE.search || JSON.stringify(r).toLowerCase().includes(STATE.search);
+  const onDay = rows.filter(r => r.Date === d && match(r));
+  const dedupe = list => { const m = {}; list.forEach(r => { const k = (r.List + '|' + r.TaskRef).toLowerCase(); if (!m[k] || String(r.Date) > String(m[k].Date)) m[k] = r; }); return Object.values(m); };
+
+  let openList, doneList, title1, title2;
+  if (isToday || !isPast) {
+    const dueThatDay = rows.filter(r => r.DueDate === d && r.Status !== 'Done' && match(r));
+    openList = dedupe(onDay.filter(r => r.Status !== 'Done').concat(dueThatDay));
+    const openKeys = new Set(openList.map(r => (r.List + '|' + r.TaskRef).toLowerCase()));
+    doneList = dedupe(onDay.filter(r => r.Status === 'Done')).filter(r => !openKeys.has((r.List + '|' + r.TaskRef).toLowerCase()));
+    title1 = isToday ? 'To do today' : 'Due on this day';
+    title2 = 'Done today';
+  } else {
+    doneList = dedupe(rows.filter(r => r.Status === 'Done' && (r.CompletedOn || r.Date) === d && match(r)));
+    const doneKeys = new Set(doneList.map(r => (r.List + '|' + r.TaskRef).toLowerCase()));
+    openList = dedupe(onDay.filter(r => r.Status !== 'Done')).filter(r => !doneKeys.has((r.List + '|' + r.TaskRef).toLowerCase()));
+    title1 = 'Stayed open';
+    title2 = 'Done on this day';
+  }
+  const dueCount = openList.filter(r => r.DueDate === d).length;
+  const overdueCount = openList.filter(r => r.DueDate && r.DueDate < d).length;
+
+  const tiles = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      ${[[isPast ? 'Stayed open' : 'Open', openList.length, 'text-blue-400'], ['Due this day', dueCount, 'text-amber-400'], ['Overdue', overdueCount, 'text-rose-400'], ['Done', doneList.length, 'text-emerald-400']].map(t => `
+      <div class="card p-3.5"><div class="text-[11px] txt-muted font-semibold">${t[0]}</div><div class="text-2xl font-extrabold ${t[2]}">${t[1]}</div></div>`).join('')}
+    </div>`;
+
+  const firstBlock = isPast
+    ? `<h2 class="font-bold text-sm mt-1">${title2}</h2>${groupedLists(doneList, true) || '<div class="card p-5 text-center text-xs txt-muted">Nothing was marked done with evidence on this day.</div>'}
+       <h2 class="font-bold text-sm mt-1">${title1}</h2>${groupedLists(openList, false) || '<div class="card p-5 text-center text-xs txt-muted">Nothing stayed open.</div>'}`
+    : `<h2 class="font-bold text-sm mt-1">${title1}</h2>${groupedLists(openList, false) || `<div class="card p-5 text-center text-xs txt-muted">No To Do rows for ${esc(d)} yet. They arrive when your Daily Brief writes Day_Log.</div>`}
+       ${doneList.length ? `<h2 class="font-bold text-sm mt-1">${title2}</h2>${groupedLists(doneList, true)}` : ''}`;
+
+  return `<div class="space-y-4">${nav}${tiles}${firstBlock}${insightsBlock(d)}</div>`;
+}
+
+/* ---------- v5.5 auto-refresh: ping every 60 s, reload only when lastSync changed ---------- */
+let PING_BUSY = false;
+async function pingRefresh() {
+  if (PING_BUSY || STATE.syncing || !CFG.url || !CFG.key || document.hidden) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.id !== 'datePicker') return; // never refresh while typing
+  if (document.querySelector('#modalRoot:not(.hidden)')) return;
+  PING_BUSY = true;
+  try {
+    const r = await apiGet('ping');
+    if (r.lastSync && DB && r.lastSync !== DB.lastSync) {
+      Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]);
+      await loadBootstrap(true);
+    }
+  } catch (e) { /* offline: try again next minute */ }
+  finally { PING_BUSY = false; }
+}
+setInterval(pingRefresh, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pingRefresh(); });
 
 /* ============================================================================
    BOOT
