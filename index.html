@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1206 Command" />
   <link rel="manifest" href="./manifest.json" />
-  <title>1206 Muttrah Square — Command Center v5.5.3</title>
+  <title>1206 Muttrah Square — Command Center v6.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -54,7 +54,7 @@
     <div class="h-10 w-10 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center shadow-lg shadow-blue-600/30 text-sm">1206</div>
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-[11px] txt-muted">Command Center v5.5.3</div>
+      <div class="text-[11px] txt-muted">Command Center v6.0</div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -185,7 +185,8 @@ let STATE = {
   actPkg: 'All',
   itemFilter: 'Open',
   itemOwner: 'All',
-  engSubTab: 'radar', // radar | qaqc | conflicts | audit
+  engSubTab: 'radar', // radar | qaqc | conflicts | audit | clock | mom (v6)
+  procQRef: '', // v6 selected request in Quotations & Comply
   engFilter: 'Bottlenecks',
   engType: 'All',
   engLatestOnly: true,
@@ -1007,6 +1008,8 @@ function viewProcurement() {
       </div>
     </div>` : ''}
 
+    ${viewProcQuotes_()}
+
     <!-- MAIN PROCUREMENT REGISTER -->
     <div class="card p-4 space-y-3">
       <div class="flex flex-wrap gap-1.5 items-center">
@@ -1071,7 +1074,9 @@ function viewEngineering() {
     { id: 'radar', label: `Submittals Radar (${eng.length})` },
     { id: 'qaqc', label: `QA/QC — IR / NCR / HSE (${qaqc.length})` },
     { id: 'conflicts', label: `Record Conflicts (${confs.filter(c=>c.Status!=='Settled').length} open)` },
-    { id: 'audit', label: `Weekly Audit & Data Flags (${audits.length + checks.length})` }
+    { id: 'audit', label: `Weekly Audit & Data Flags (${audits.length + checks.length})` },
+    { id: 'clock', label: `Submittal Clock (${(DB.submittalClock || []).filter(c => c.Clock === 'Overdue').length} overdue)` },
+    { id: 'mom', label: `Client MoM Check (${(DB.momRegister || []).filter(m => m.CheckStatus !== 'Checked').length} to look at)` }
   ];
 
   let body = '';
@@ -1151,6 +1156,10 @@ function viewEngineering() {
           </table>
         </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">Hit <b>Sync</b> to populate Civil IR, MEP IR, NCR & HSE logs.</div>`}
       </div>`;
+  } else if (STATE.engSubTab === 'clock') {
+    body = viewSubmittalClock_();
+  } else if (STATE.engSubTab === 'mom') {
+    body = viewMomCheck_();
   } else if (STATE.engSubTab === 'conflicts') {
     const cf = confs.filter(c => !STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search));
     body = `
@@ -1235,6 +1244,159 @@ function viewEngineering() {
     </div>
     ${body}
   `;
+}
+
+/* ============================================================================
+   v6.0: QUOTATIONS & COMPLY (civil focus), SUBMITTAL CLOCK, CLIENT MOM CHECK
+============================================================================ */
+function isCivil_(r) {
+  return /civil|struct|concrete|pile|clad|steel|termite|block|plaster|water ?proof/i.test(String(r.Discipline || '') + ' ' + String(r.Item || ''));
+}
+function complyClass_(v) {
+  const s = String(v || '').toLowerCase();
+  if (/not comply|non.?comply|exclud|reject/.test(s)) return 'bg-rose-500/15 text-rose-400';
+  if (/not mention|not read|unclear|tbc|missing/.test(s)) return 'bg-amber-500/15 text-amber-400';
+  if (/comply|included|yes|ok/.test(s)) return 'bg-emerald-500/15 text-emerald-400';
+  return '';
+}
+function viewProcQuotes_() {
+  const reqs = (DB.procRequests || []).slice().sort((a,b) => (isCivil_(b) ? 1 : 0) - (isCivil_(a) ? 1 : 0));
+  if (!reqs.length) return `<div class="card p-4 text-xs txt-muted">Quotations & Comply: no rows yet in <b>Proc_Requests</b>. Hit <b>Sync</b> after the v6 backend is live.</div>`;
+  const quotes = DB.procQuotes || [];
+  const comply = DB.procComply || [];
+  const sel = STATE.procQRef && reqs.some(r => r.Ref === STATE.procQRef) ? STATE.procQRef : reqs[0].Ref;
+  const r = reqs.find(x => x.Ref === sel) || {};
+  const q = quotes.filter(x => x.Ref === sel);
+  const c = comply.filter(x => x.Ref === sel);
+  const vendors = [...new Set(c.map(x => x.Vendor).filter(Boolean))];
+  const reqKeys = [];
+  c.forEach(x => { const k = x.Sr + '|' + x.Requirement; if (!reqKeys.some(y => y.k === k)) reqKeys.push({ k, Sr: x.Sr, Requirement: x.Requirement, AHT: x.AHT_Requirement }); });
+  const cell = (k, v) => (c.find(x => (x.Sr + '|' + x.Requirement) === k && x.Vendor === v) || {}).Value || '';
+
+  return `
+    <div class="card p-4 space-y-3 border-l-4 border-l-blue-500">
+      <div>
+        <h2 class="font-bold text-sm">Quotations & Comply Statement (civil first, ${reqs.length} requests)</h2>
+        <p class="text-[11px] txt-muted">From Proc_Requests, Proc_Quotes and Proc_Comply. Files sit in 1206 - iData > 03 - Analyze. Non-civil requests are marked.</p>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left">
+            <th class="py-2 pr-3">Ref</th><th class="py-2 pr-3">Item</th><th class="py-2 pr-3">Stage</th><th class="py-2 pr-3">Quotes</th><th class="py-2 pr-3">Lowest</th><th class="py-2 pr-3">Next step</th>
+          </tr></thead>
+          <tbody class="divide-y bdr">
+            ${reqs.map(x => `<tr onclick="STATE.procQRef=${JSON.stringify(x.Ref).replace(/"/g,'&quot;')};render()" class="cursor-pointer ${x.Ref===sel?'bg-blue-500/10':''} ${isCivil_(x)?'':'opacity-70'}">
+              <td class="py-2 pr-3 font-mono font-bold whitespace-nowrap">${esc(x.Ref)}${isCivil_(x)?'':' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold">NON-CIVIL</span>'}</td>
+              <td class="py-2 pr-3 font-semibold">${esc(x.Item)}<div class="text-[10px] txt-muted">${esc(x.Type)} · ${esc(x.Discipline)}${x.TrackerRef ? ' · tracker ' + esc(x.TrackerRef) + (x.TrackerAging ? ' (' + esc(x.TrackerAging) + 'd)' : '') : ''}</div></td>
+              <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${badgeClass(x.MailStage || x.TrackerStage)}">${esc(x.MailStage || x.TrackerStage || '—')}</span></td>
+              <td class="py-2 pr-3 whitespace-nowrap">${esc(x.Quotes || '0')}<div class="text-[10px] txt-muted">${esc(x.Vendors)}</div></td>
+              <td class="py-2 pr-3 whitespace-nowrap font-semibold">${esc(x.Lowest || '—')}</td>
+              <td class="py-2 pr-3 max-w-xs">${esc(x.NextStep)}${x.Notes ? `<div class="text-[10px] txt-muted">${esc(x.Notes)}</div>` : ''}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card-sub p-3 space-y-2">
+        <div class="font-bold text-xs">${esc(sel)} · quotations and versions (${q.length})</div>
+        ${q.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left"><th class="py-1.5 pr-3">Vendor</th><th class="py-1.5 pr-3">Version</th><th class="py-1.5 pr-3">Date</th><th class="py-1.5 pr-3">Amount</th><th class="py-1.5 pr-3">Basis</th><th class="py-1.5 pr-3">Validity</th><th class="py-1.5 pr-3">Payment</th><th class="py-1.5">Scope notes</th></tr></thead>
+          <tbody class="divide-y bdr">${q.map(x => `<tr>
+            <td class="py-1.5 pr-3 font-semibold whitespace-nowrap">${esc(x.Vendor)}</td>
+            <td class="py-1.5 pr-3 whitespace-nowrap">${esc(x.Version)}</td>
+            <td class="py-1.5 pr-3 whitespace-nowrap txt-muted">${esc(x.Date)}</td>
+            <td class="py-1.5 pr-3 whitespace-nowrap font-bold">${esc(x.Amount)} ${esc(x.Currency)}</td>
+            <td class="py-1.5 pr-3">${esc(x.Basis)}</td>
+            <td class="py-1.5 pr-3 ${/expir|ended|lapsed|not read/i.test(x.Validity)?'text-amber-400':''}">${esc(x.Validity)}</td>
+            <td class="py-1.5 pr-3">${esc(x.Payment)}</td>
+            <td class="py-1.5 txt-muted">${esc(x.ScopeNotes)}</td>
+          </tr>`).join('')}</tbody></table></div>` : `<div class="text-[11px] txt-muted">No priced quotation recorded yet.</div>`}
+      </div>
+
+      ${vendors.length ? `<div class="card-sub p-3 space-y-2">
+        <div class="font-bold text-xs">${esc(sel)} · comply statement</div>
+        <div class="overflow-x-auto"><table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left"><th class="py-1.5 pr-2">Sr</th><th class="py-1.5 pr-3">Requirement</th><th class="py-1.5 pr-3">AHT requirement</th>${vendors.map(v => `<th class="py-1.5 pr-3">${esc(v)}</th>`).join('')}</tr></thead>
+          <tbody class="divide-y bdr">${reqKeys.map(k => `<tr>
+            <td class="py-1.5 pr-2 txt-muted">${esc(k.Sr)}</td>
+            <td class="py-1.5 pr-3 font-semibold">${esc(k.Requirement)}</td>
+            <td class="py-1.5 pr-3 txt-muted">${esc(k.AHT)}</td>
+            ${vendors.map(v => { const val = cell(k.k, v); return `<td class="py-1.5 pr-3"><span class="px-1.5 py-0.5 rounded ${complyClass_(val)}">${esc(val || '—')}</span></td>`; }).join('')}
+          </tr>`).join('')}</tbody></table></div>
+      </div>` : ''}
+    </div>`;
+}
+
+function viewSubmittalClock_() {
+  const all = (DB.submittalClock || []).filter(c => !STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search));
+  const basis = all.length ? all[0].Basis : '';
+  const cnt = s => all.filter(c => c.Clock === s).length;
+  return `
+    <div class="card p-4 space-y-3">
+      <div>
+        <h2 class="font-extrabold text-base">Submittal Clock: days with the consultant vs review period</h2>
+        <p class="text-xs txt-muted">Open MS, MAS, shop drawings and PQ with no response yet. <b>${cnt('Overdue')}</b> overdue · <b>${cnt('Due soon')}</b> due within 3 days · <b>${cnt('Within period')}</b> within period.</p>
+        ${basis ? `<p class="text-[11px] mt-1 ${/not verified/i.test(basis)?'text-amber-400':'txt-muted'}">Review period basis: ${esc(basis)}</p>` : ''}
+      </div>
+      ${all.length ? `<div class="overflow-x-auto max-h-[540px] overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left">
+            <th class="py-2 pr-3">Clock</th><th class="py-2 pr-3">Type & Ref</th><th class="py-2 pr-3">Title</th><th class="py-2 pr-3">Submitted</th><th class="py-2 pr-3">Due</th><th class="py-2 pr-3">With consultant</th><th class="py-2 pr-3">Days left</th><th class="py-2">File</th>
+          </tr></thead>
+          <tbody class="divide-y bdr">
+            ${all.map(c => `<tr>
+              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${c.Clock==='Overdue'?badgeClass('overdue'):c.Clock==='Due soon'?badgeClass('pending'):badgeClass('open')}">${esc(c.Clock)}</span></td>
+              <td class="py-2 pr-3 whitespace-nowrap"><div class="font-mono font-semibold">${esc(c.Ref)}</div><div class="text-[10px] txt-muted">${esc(c.Type)} · ${esc(c.Status)}</div></td>
+              <td class="py-2 pr-3 max-w-md">${esc(c.Title)}</td>
+              <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(c.SubmittedDate)}</td>
+              <td class="py-2 pr-3 whitespace-nowrap">${esc(c.DueDate)}</td>
+              <td class="py-2 pr-3 whitespace-nowrap">${num(c.DaysWithConsultant)}d of ${num(c.ReviewDays)}d</td>
+              <td class="py-2 pr-3 font-bold whitespace-nowrap ${num(c.DaysLeft)<0?'text-rose-400':num(c.DaysLeft)<=3?'text-amber-400':''}">${num(c.DaysLeft)}d</td>
+              <td class="py-2">${c.DriveLink ? `<a href="${esc(c.DriveLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No open submittals waiting on the consultant, or the v6 sync has not run yet.</div>`}
+    </div>`;
+}
+
+function viewMomCheck_() {
+  const reg = (DB.momRegister || []).slice().sort((a,b) => String(b.MoM_Ref).localeCompare(String(a.MoM_Ref)));
+  const chk = DB.momCheck || [];
+  return `
+    <div class="card p-4 space-y-3">
+      <div>
+        <h2 class="font-extrabold text-base">Client MoM Check (against AHT, wrong, or against records)</h2>
+        <p class="text-xs txt-muted">MoMs from the client MoM folder. Findings come from MoM_Check. "Not checked" means no review row yet.</p>
+      </div>
+      ${reg.length ? `<div class="overflow-x-auto max-h-[300px] overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left"><th class="py-2 pr-3">MoM</th><th class="py-2 pr-3">Meeting</th><th class="py-2 pr-3">Check</th><th class="py-2 pr-3">Findings</th><th class="py-2">File</th></tr></thead>
+          <tbody class="divide-y bdr">
+            ${reg.map(m => `<tr>
+              <td class="py-2 pr-3 font-mono font-bold whitespace-nowrap">${esc(m.MoM_Ref)}</td>
+              <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(m.MeetingDate || '—')}</td>
+              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${m.CheckStatus==='Checked'?badgeClass('done'):m.CheckStatus==='Not checked'?badgeClass('pending'):badgeClass('high')}">${esc(m.CheckStatus)}</span></td>
+              <td class="py-2 pr-3">${esc(m.Findings || '—')}</td>
+              <td class="py-2">${m.FileLink ? `<a href="${esc(m.FileLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : `<div class="p-4 text-xs txt-muted card-sub">No MoMs listed yet. Hit <b>Sync</b> after the v6 backend is live.</div>`}
+      ${chk.length ? `<div class="card-sub p-3 space-y-2">
+        <div class="font-bold text-xs">Check points (${chk.length})</div>
+        <div class="overflow-x-auto"><table class="w-full text-xs">
+          <thead><tr class="border-b bdr txt-muted text-left"><th class="py-1.5 pr-3">MoM</th><th class="py-1.5 pr-3">Point</th><th class="py-1.5 pr-3">Finding</th><th class="py-1.5 pr-3">Type</th><th class="py-1.5 pr-3">Evidence</th><th class="py-1.5">Status</th></tr></thead>
+          <tbody class="divide-y bdr">${chk.map(x => `<tr>
+            <td class="py-1.5 pr-3 font-mono whitespace-nowrap">${esc(x.MoM_Ref)}</td>
+            <td class="py-1.5 pr-3">${esc(x.Point)}</td>
+            <td class="py-1.5 pr-3">${esc(x.Finding)}</td>
+            <td class="py-1.5 pr-3 whitespace-nowrap">${esc(x.Type)}</td>
+            <td class="py-1.5 pr-3 txt-muted">${esc(x.Evidence)}</td>
+            <td class="py-1.5"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(x.Status)}">${esc(x.Status)}</span></td>
+          </tr>`).join('')}</tbody></table></div>
+      </div>` : ''}
+    </div>`;
 }
 
 /* ============================================================================
