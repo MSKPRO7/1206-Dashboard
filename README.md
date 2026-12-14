@@ -1,6 +1,6 @@
 # 1206 Muttrah Square — Site Command Center (PWA) v7.0
 
-GitHub Pages frontend for the `1206 Site Dashboard` Google Sheet, served by the Apps Script web app in the private GoogleScript repo.
+Frontend (GitHub Pages and Firebase Hosting at https://muttrah-1206.web.app) for the `1206 Site Dashboard` Google Sheet, served by the Apps Script web app in the private GoogleScript repo.
 
 ## Security
 - No project data, sheet IDs, deployment IDs or keys are stored in this repository.
@@ -12,3 +12,8 @@ GitHub Pages frontend for the `1206 Site Dashboard` Google Sheet, served by the 
 1. Open the link the Construction Manager sends (it fills in the backend URL), or open the GitHub Pages URL and paste the Web App URL under **API Setup**.
 2. Tap **Sign in with Google** and pick the account listed in the Users tab.
 3. Tap **Share → Add to Home Screen**. Open the Home Screen app once while online and sign in again there (iOS keeps its storage apart from Safari).
+
+## Deploys
+- GitHub Pages: built from `main` automatically.
+- Firebase Hosting: `.github/workflows/firebase-hosting.yml` deploys `main` to https://muttrah-1206.web.app. It needs the Actions secret `FIREBASE_SERVICE_ACCOUNT_MUTTRAH_1206` (a service-account JSON with the Firebase Hosting Admin role); without it the job skips with a warning.
+- Each address keeps its own sign-in and settings on the device, so open the Construction Manager's link (or paste the Web App URL) once on each.
