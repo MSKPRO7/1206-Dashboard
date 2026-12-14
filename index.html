@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <meta name="theme-color" content="#0b1120" />
-  <title>1206 Muttrah Square — Command Center v7.1</title>
+  <title>1206 Muttrah Square — Command Center v7.2</title>
   <!-- v7.1: everything below is served from this site (no CDNs). Chart.js loads only when a chart opens. -->
   <link rel="stylesheet" href="./styles.css" />
   <script src="./vendor/icons.js"></script>
@@ -60,7 +60,7 @@
     <img src="./icons/icon-192.png" alt="Muttrah Square" width="40" height="40" class="h-10 w-10 rounded-xl object-cover shadow-lg shrink-0" />
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-[11px] txt-muted">Command Center v7.1</div>
+      <div class="text-[11px] txt-muted">Command Center v7.2</div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -87,7 +87,7 @@
     <div class="px-3 lg:px-6 py-2.5 flex flex-wrap items-center gap-2">
       <div class="flex items-center gap-2 lg:hidden mr-auto">
         <img src="./icons/icon-192.png" alt="Muttrah Square" width="32" height="32" class="h-8 w-8 rounded-lg object-cover shrink-0" />
-        <span class="font-bold text-sm">Muttrah Sq <span class="text-[10px] text-blue-400 font-semibold">v7.1</span></span>
+        <span class="font-bold text-sm">Muttrah Sq <span class="text-[10px] text-blue-400 font-semibold">v7.2</span></span>
       </div>
 
       <!-- Date Controls -->
@@ -133,6 +133,7 @@
       <button onclick="openPartyDrawer('Muscat Municipality')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">Muscat Municipality</button>
       <button onclick="openPartyDrawer('AHT')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">AHT Team</button>
       <button id="lastSyncLabel" onclick="openHealth()" class="ml-auto text-[11px] txt-muted shrink-0 pl-3 hover:underline" title="System health"></button>
+      <button id="outboxChip" onclick="openOutbox()" class="hidden shrink-0 ml-2 px-2 py-0.5 rounded-full border text-[11px] font-semibold" title="Changes on this device"></button>
     </div>
   </header>
 
@@ -153,7 +154,7 @@
 <aside id="partyDrawer" class="no-print fixed inset-y-0 right-0 w-full max-w-lg z-50 border-l bdr shadow-2xl transform translate-x-full transition-transform duration-200 flex flex-col" style="background:var(--surface)">
   <div class="p-4 border-b bdr flex items-center justify-between">
     <div>
-      <div class="text-xs uppercase tracking-wider txt-muted font-semibold">Party 360° Accountability Dossier</div>
+      <div id="drawerKicker" class="text-xs uppercase tracking-wider txt-muted font-semibold">Party 360° Accountability Dossier</div>
       <h2 id="drawerTitle" class="text-lg font-bold"></h2>
     </div>
     <button onclick="closePartyDrawer()" class="btn-touch px-2.5 rounded-xl card-sub"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -202,7 +203,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.1.1'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.2.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -228,7 +229,8 @@ let STATE = {
   commercial: false, // Hidden by default — 1 tap to reveal
   actFilter: 'Active',
   actPkg: 'All',
-  itemFilter: 'Open',
+  itemFilter: 'All Open',
+  intFilter: 'Open',
   itemOwner: 'All',
   engSubTab: 'radar', // radar | qaqc | conflicts | audit | clock | mom (v6)
   procQRef: '', // v6 selected request in Quotations & Comply
@@ -350,6 +352,7 @@ const TABS = [
   { id: 'procurement', label: 'Procurement', short: 'Procure', icon: 'package-search' },
   { id: 'engineering', label: 'Eng, QA & Audit', short: 'Eng/QA', icon: 'shield-alert' },
   { id: 'activities', label: 'Activities', short: 'Site Pkg', icon: 'layers' },
+  { id: 'interfaces', label: 'Interfaces', short: 'Interfaces', icon: 'git-merge' },
   { id: 'followups', label: 'Follow-ups', short: 'Tasks', icon: 'check-square' },
   { id: 'meetings', label: 'Meetings', short: 'Meetings', icon: 'calendar' },
   { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' }
@@ -461,7 +464,7 @@ const BOOT_PARAMS = { lite: true }; // v7.1: heavy tabs load per view (an older 
 function isReady() { return !!(CFG.url && FB_USER); }
 function can(perm) { return !!(ME && (ME.permissions || []).includes(perm)); }
 
-async function apiCall(action, payload, forceRefresh) {
+async function apiRaw(action, payload, forceRefresh) {
   if (!CFG.url) { openSetupModal(); throw new Error('Not configured'); }
   if (!FB_USER) { showSignIn(); throw new Error('Please sign in'); }
   const idToken = await FB_USER.getIdToken(!!forceRefresh);
@@ -473,11 +476,16 @@ async function apiCall(action, payload, forceRefresh) {
   });
   const data = await res.json();
   if (data.apiVersion && data.apiVersion > PAGE_API_VERSION) document.getElementById('reloadBanner').classList.remove('hidden');
-  if (data.code === 401 && !forceRefresh) return apiCall(action, payload, true);
+  if (data.code === 401 && !forceRefresh) return apiRaw(action, payload, true);
   if (data.code === 401) { showSignIn('Your session ended. Please sign in again.'); }
   if (data.code === 403 && /Access denied/i.test(data.error || '')) { DB = null; clearCache(); showSignIn(data.error, true); }
-  if (!data.ok) throw new Error(data.error || 'API error');
   if (data.me) { ME = data.me; applyRoleUi(); }
+  return data;
+}
+/* v7.2: apiRaw returns the answer as is (commitOperation answers a conflict with ok:false); apiCall throws on ok:false */
+async function apiCall(action, payload, forceRefresh) {
+  const data = await apiRaw(action, payload, forceRefresh);
+  if (!data.ok) throw new Error(data.error || 'API error');
   return data;
 }
 
@@ -488,9 +496,13 @@ async function loadBootstrap(silent) {
   if (!isReady()) { if (!CFG.url) renderDisconnected(); return; }
   setSyncing(true);
   try {
+    if (myOps().some(o => o.status === 'pending')) await drainOutbox(); // v7.2: send this device's changes first
     const data = mergeBootstrap(await apiGet('bootstrap', BOOT_PARAMS));
     DB = data;
+    if (data.interfaces !== undefined) LEGACY_BACKEND = false; // the v7.2 server is live
+    applyPendingToDb();
     saveCache();
+    refreshAlertToken();
     if (!STATE.date || !(DB.daily || []).some(d => d.Date === STATE.date)) {
       const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
       const dates = (DB.daily || []).map(d => d.Date).filter(Boolean).sort();
@@ -515,8 +527,10 @@ async function triggerLiveSync(force) {
   setSyncing(true);
   toast(force ? 'Reading every source file (full sync)…' : 'Syncing changed source files…');
   try {
+    if (myOps().some(o => o.status === 'pending')) await drainOutbox();
     const data = mergeBootstrap(await apiPost('triggerSync', { lite: true, force: !!force }));
     DB = data;
+    applyPendingToDb();
     saveCache();
     updateHeaderStatus();
     render();
@@ -639,6 +653,7 @@ function render() {
   else if (STATE.tab === 'engineering') root.innerHTML = viewEngineering();
   else if (STATE.tab === 'activities') root.innerHTML = viewActivities();
   else if (STATE.tab === 'followups') root.innerHTML = viewFollowups();
+  else if (STATE.tab === 'interfaces') root.innerHTML = viewInterfaces();
   else if (STATE.tab === 'meetings') root.innerHTML = viewMeetings();
   if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
@@ -649,7 +664,7 @@ function renderDisconnected(err) {
   document.getElementById('appMain').innerHTML = `
     <div class="max-w-lg mx-auto mt-10 card p-6 text-center space-y-4">
       <div class="h-14 w-14 mx-auto rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center"><i data-lucide="plug" class="w-7 h-7"></i></div>
-      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v7.1</h1>
+      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v7.2</h1>
       <p class="text-sm txt-muted">Enter the Web App URL once (the Construction Manager can send you a link that fills it in). Then sign in with Google.</p>
       ${err ? `<div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs">${esc(err)}</div>` : ''}
       <button onclick="openSetupModal()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Configure Backend API</button>
@@ -1638,6 +1653,7 @@ function viewActivities() {
             <div class="flex items-center justify-between gap-2 pt-1">
               <span class="text-[11px] txt-muted">Target: ${esc(a.TargetDate || '—')}</span>
               <div class="flex gap-1.5">
+                <button onclick="openActivity360(${esc(JSON.stringify(a.Name || ''))}, ${esc(JSON.stringify(a.MatchKeyword || a.Package || ''))})" class="px-2.5 py-1 rounded-lg card-sub text-[11px] font-semibold">360</button>
                 <button onclick="openEditActivity('${esc(a.ID)}')" class="px-2.5 py-1 rounded-lg card-sub text-[11px] font-semibold">Update</button>
                 ${a.Status !== 'Completed'
                   ? `<button onclick="setActivityStatus('${esc(a.ID)}','Completed')" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 text-emerald-400 text-[11px] font-semibold hover:bg-emerald-600/30">Mark Complete</button>`
@@ -1656,27 +1672,32 @@ function viewActivities() {
 ============================================================================ */
 function viewFollowups() {
   const all = DB.items || [];
+  const today = serverToday();
+  if (!ITEM_FILTERS.includes(STATE.itemFilter)) STATE.itemFilter = 'All Open';
   const owners = ['All', ...new Set(all.map(i => i.Owner).filter(Boolean))];
+  const kids = {};
+  all.forEach(i => { if (i.ParentID) kids[i.ParentID] = (kids[i.ParentID] || 0) + 1; });
   const list = all.filter(i =>
-    (STATE.itemFilter === 'All' || i.Status === STATE.itemFilter) &&
+    itemFilterMatch(i, STATE.itemFilter, today) &&
     (STATE.itemOwner === 'All' || i.Owner === STATE.itemOwner) &&
     (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search))
   );
+  const driveLink = u => /^https:\/\/(drive|docs)\.google\.com\//.test(String(u || '')) ? String(u) : '';
 
   return `
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 class="text-xl lg:text-2xl font-extrabold">Follow-ups & Team Reminders</h1>
-        <p class="text-xs txt-muted">Done needs evidence; Done and Snooze write straight back to your Google Sheet (new items use APP-1 IDs)</p>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Tasks & Follow-ups</h1>
+        <p class="text-xs txt-muted">Changes are saved on this device first and sent to the Sheet. Done needs a proof note or photo.</p>
       </div>
-      <button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
-        <i data-lucide="plus" class="w-4 h-4"></i> Add Follow-up
-      </button>
+      ${canEdit() ? `<button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-4 h-4"></i> Add Task
+      </button>` : ''}
     </div>
 
     <div class="flex flex-wrap gap-2 items-center">
-      ${['Open','Done','All'].map(s => `
-        <button onclick="STATE.itemFilter='${s}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.itemFilter===s?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${s} (${s==='All'?all.length:all.filter(x=>x.Status===s).length})</button>
+      ${ITEM_FILTERS.map(f => `
+        <button onclick="STATE.itemFilter='${f}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.itemFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f} (${all.filter(x => itemFilterMatch(x, f, today)).length})</button>
       `).join('')}
       <select onchange="STATE.itemOwner=this.value;render()" class="ml-auto px-3 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
         ${owners.map(o => `<option value="${esc(o)}" ${STATE.itemOwner===o?'selected':''}>Owner: ${esc(o)}</option>`).join('')}
@@ -1685,36 +1706,44 @@ function viewFollowups() {
 
     <div class="space-y-2.5">
       ${list.map(i => {
-        const done = i.Status === 'Done';
+        const done = /^Done$/i.test(i.Status);
         const party = partyOf(i.Item + ' ' + i.Owner);
+        const pend = opsFor('Items', i.ID);
+        const due = isoOf(i.Due);
+        const ev = driveLink(i.EvidenceUrl);
         return `<div class="card p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 ${done ? 'opacity-65' : ''}">
-          <div class="flex-1 space-y-1">
+          <div class="flex-1 min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span>
               <span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner)}</span>
               <button onclick="openPartyDrawer('${esc(party)}')" class="badge-party px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(party)}</button>
               ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
+              ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due ? `<span class="txt-muted">· Due: ${esc(due || i.Due)}</span>` : '')}
+              ${i.WaitingOn ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 font-semibold">Waiting on ${esc(i.WaitingOn)}</span>` : ''}
+              ${i.ParentID ? `<button onclick="STATE.search='${esc(String(i.ParentID).toLowerCase())}';render()" class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">Part of ${esc(i.ParentID)}</button>` : ''}
+              ${kids[i.ID] ? `<span class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">${kids[i.ID]} linked</span>` : ''}
+              ${i.SnoozeUntil && isoOf(i.SnoozeUntil) > today ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">Snoozed → ${esc(isoOf(i.SnoozeUntil))}</span>` : ''}
+              ${pend.length ? `<span class="px-2 py-0.5 rounded-md ${pend.some(o => o.status !== 'pending' && o.status !== 'sending') ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400'} font-semibold">${pend.some(o => o.status === 'conflict') ? 'Conflict' : (pend.some(o => o.status === 'rejected') ? 'Not saved' : 'Pending')}</span>` : ''}
               ${i.Source ? `<span class="txt-muted">· ${esc(i.Source)}</span>` : ''}
-              ${i.Due ? `<span class="txt-muted">· Due: ${esc(i.Due)}</span>` : ''}
-              ${i.SnoozeUntil ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">Snoozed → ${esc(i.SnoozeUntil)}</span>` : ''}
             </div>
-            <div class="text-sm font-medium leading-snug ${done ? 'line-through txt-muted' : ''}">${esc(i.Item)}</div>
+            <div class="text-sm font-medium leading-snug break-words ${done ? 'line-through txt-muted' : ''}">${esc(i.Item)}</div>
             ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(i.DoneNote)} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
-            ${i.Evidence ? `<div class="text-xs text-emerald-400">Evidence: ${esc(i.Evidence)} ${i.EvidenceDate ? `(${esc(i.EvidenceDate)})` : ''}</div>` : ''}
+            ${i.Evidence || ev ? `<div class="text-xs text-emerald-400">Proof: ${esc(i.Evidence || '')} ${i.EvidenceDate ? `(${esc(i.EvidenceDate)})` : ''} ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" class="underline font-semibold">Photo</a>` : ''}</div>` : ''}
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            ${!done ? `
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button onclick="openItemHistory('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="History"><i data-lucide="history" class="w-4 h-4"></i></button>
+            ${!canEdit() ? '' : (!done ? `
               <button onclick="snoozeItem('${esc(i.ID)}', 1)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 1 day">+1d</button>
               <button onclick="snoozeItem('${esc(i.ID)}', 3)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 3 days">+3d</button>
-              <button onclick="toggleItemDone('${esc(i.ID)}', true)" class="btn-touch px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1">
+              <button onclick="openDoneModal('${esc(i.ID)}')" class="btn-touch px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1">
                 <i data-lucide="check" class="w-3.5 h-3.5"></i> Done
               </button>
             ` : `
               <button onclick="toggleItemDone('${esc(i.ID)}', false)" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Reopen</button>
-            `}
+            `)}
           </div>
         </div>`;
-      }).join('') || '<div class="card p-8 text-center text-xs txt-muted">No follow-ups match your filter.</div>'}
+      }).join('') || '<div class="card p-8 text-center text-xs txt-muted">No tasks match this filter.</div>'}
     </div>
   `;
 }
@@ -1888,6 +1917,7 @@ function openPartyDrawer(party, skipLoad) {
   const acts = (DB.activities || []).filter(a => a.Date === STATE.date && match(a));
   const look = (DB.scheduleLookahead || []).filter(l => match(l) || (kw === 'masirah' && l.Category === 'Subcon Marine'));
 
+  document.getElementById('drawerKicker').textContent = 'Party 360° Accountability Dossier';
   document.getElementById('drawerTitle').textContent = party;
   document.getElementById('drawerBody').innerHTML = `
     <div class="grid grid-cols-4 gap-2 text-center">
@@ -1939,40 +1969,557 @@ function closePartyDrawer() {
 /* ============================================================================
    INTERACTIVE OPTIMISTIC MUTATIONS
 ============================================================================ */
-async function toggleItemDone(id, isDone) {
-  const row = (DB.items || []).find(x => x.ID === id);
-  if (!row) return;
-  let evidence = '';
-  if (isDone) {
-    evidence = String(prompt('Evidence needed to mark Done, e.g. "Replied 11 Dec, sent mail" or "Letter AHT-xxx issued":', row.Evidence || '') || '').trim();
-    if (!evidence) { toast('Not marked Done: evidence is needed.', true); return; }
-  }
-  const note = '';
-  row.Status = isDone ? 'Done' : 'Open';
-  if (evidence) { row.Evidence = evidence; row.EvidenceDate = todayIso(); }
-  row.DoneDate = isDone ? todayIso() : '';
-  if (note) row.DoneNote = note;
-  saveCache();
-  render();
-  toast(isDone ? `${id} marked Done — syncing…` : `${id} reopened — syncing…`);
-  try {
-    const payload = { id, status: row.Status, actionLabel: isDone ? 'Done' : 'Reopened' };
-    if (evidence) { payload.evidence = evidence; payload.evidenceDate = todayIso(); }
-    const res = await apiPost('updateItem', payload);
-    DB.items = res.items; saveCache(); render();
-  } catch (e) { toast('Sync failed: ' + e.message, true); loadBootstrap(true); }
+/* v7.2: Done opens the proof sheet; Reopen and Snooze go through the outbox */
+function toggleItemDone(id, isDone) {
+  if (!findRow('Items', id)) return;
+  if (isDone) return openDoneModal(id);
+  queueOp('Items', id, 'update', { Status: 'Open' });
+  toast(`${id} reopened`);
 }
 
-async function snoozeItem(id, days) {
+function snoozeItem(id, days) {
   const until = addDays(todayIso(), days);
-  const row = (DB.items || []).find(x => x.ID === id);
-  if (row) { row.SnoozeUntil = until; saveCache(); render(); }
+  if (!findRow('Items', id)) return;
+  queueOp('Items', id, 'update', { SnoozeUntil: until });
   toast(`${id} snoozed to ${until}`);
-  try {
-    const res = await apiPost('updateItem', { id, snoozeUntil: until, actionLabel: `Snoozed +${days}d` });
-    DB.items = res.items; saveCache();
-  } catch (e) { toast('Snooze sync failed: ' + e.message, true); }
 }
+
+/* ============================================================================
+   v7.2 OUTBOX (Phase 3). Every change is saved on this device first, as one
+   operation, then sent with commitOperation. The queue is sent before new data
+   is pulled. Same operation sent twice = saved once (the server checks the id).
+============================================================================ */
+const OUTBOX_KEY = 'outbox_v72';
+const LS_PUSHCFG = 'p1206_push_cfg_v72';
+const LS_PUSHTOK = 'p1206_push_tok_v72';
+let OUTBOX = [];
+const EV_MEM = {}; // photos kept here only when IndexedDB is not available
+function newId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const b = new Uint8Array(16); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(b) : b.forEach((_, i) => { b[i] = Math.floor(Math.random() * 256); });
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+}
+const DEVICE_ID = (() => { let d = localStorage.getItem('p1206_device_v72'); if (!d) { d = newId(); localStorage.setItem('p1206_device_v72', d); } return d; })();
+function myEmail() { return String((ME && ME.email) || (FB_USER && FB_USER.email) || '').toLowerCase(); }
+function myOps() { const me = myEmail(); return OUTBOX.filter(o => o.owner === me); }
+function opsFor(type, id) { return myOps().filter(o => o.entityType === type && o.entityId === id); }
+function listFor(type) {
+  if (!DB) return [];
+  if (type === 'Interfaces') return DB.interfaces || (DB.interfaces = []);
+  return DB.items || (DB.items = []);
+}
+function findRow(type, id) { return listFor(type).find(r => String(r.ID) === String(id)); }
+
+async function outboxLoad() {
+  try { OUTBOX = (await idbDo('readonly', st => st.get(OUTBOX_KEY))) || []; }
+  catch (e) { try { OUTBOX = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch (e2) { OUTBOX = []; } }
+  OUTBOX.forEach(o => { if (o.status === 'sending') o.status = 'pending'; });
+  updateOutboxChip();
+}
+function outboxSave() {
+  const copy = JSON.parse(JSON.stringify(OUTBOX));
+  return idbDo('readwrite', st => st.put(copy, OUTBOX_KEY)).catch(() => { try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(copy)); } catch (e) {} });
+}
+function evPut(id, dataUrl) { return idbDo('readwrite', st => st.put(dataUrl, 'ev_' + id)).catch(() => { EV_MEM[id] = dataUrl; }); }
+async function evGet(id) { try { return (await idbDo('readonly', st => st.get('ev_' + id))) || EV_MEM[id] || null; } catch (e) { return EV_MEM[id] || null; } }
+function evDel(id) { delete EV_MEM[id]; return idbDo('readwrite', st => st.delete('ev_' + id)).catch(() => {}); }
+
+/* Save one change on this device, show it at once, then try to send it. */
+function queueOp(entityType, entityId, operation, changed, evidenceId) {
+  const row = operation === 'update' ? findRow(entityType, entityId) : null;
+  const op = {
+    operationId: newId(), entityType, entityId, operation,
+    baseVersion: row ? (Number(row.Version) || 1) : 0,
+    changedFields: changed, evidenceId: evidenceId || '', deviceId: DEVICE_ID,
+    clientTimestamp: new Date().toISOString(), owner: myEmail(), status: 'pending', error: '', made: Date.now()
+  };
+  OUTBOX.push(op);
+  outboxSave();
+  applyOpLocal(op);
+  saveCache();
+  updateOutboxChip();
+  render();
+  drainOutbox();
+  return op;
+}
+function applyOpLocal(op) {
+  if (!DB) return;
+  const list = listFor(op.entityType);
+  let row = findRow(op.entityType, op.entityId);
+  if (op.operation === 'create') {
+    if (row) return;
+    row = Object.assign({ ID: op.entityId, Status: 'Open', Version: 1, Updated: todayIso() }, op.changedFields);
+    list.unshift(row);
+    return;
+  }
+  if (!row) return;
+  Object.assign(row, op.changedFields);
+  if (op.changedFields.Status === 'Done') row.DoneDate = row.DoneDate || todayIso();
+  if (op.changedFields.Status && op.changedFields.Status !== 'Done') row.DoneDate = '';
+}
+/* fresh data from the server: put the changes that are still waiting back on top */
+function applyPendingToDb() { myOps().forEach(o => { if (o.status !== 'rejected') applyOpLocal(o); }); }
+
+function remapTempId(type, tmp, real) {
+  const row = findRow(type, tmp);
+  if (row) row.ID = real;
+  OUTBOX.forEach(o => { if (o.entityType === type && o.entityId === tmp) o.entityId = real; });
+  listFor('Items').forEach(r => { if (r.ParentID === tmp) r.ParentID = real; });
+}
+function mergeServerRow(type, id, row) {
+  if (!row || !DB) return;
+  const list = listFor(type);
+  const i = list.findIndex(r => String(r.ID) === String(id));
+  const clean = Object.assign({}, row);
+  if (i >= 0) list[i] = Object.assign({}, list[i], clean); else list.unshift(clean);
+}
+
+let DRAINING = null;
+let LEGACY_BACKEND = false; // set when the server is still v7.1 (no commitOperation yet)
+function drainOutbox() {
+  if (!DRAINING) DRAINING = drainRun().finally(() => { DRAINING = null; updateOutboxChip(); });
+  return DRAINING;
+}
+function nextOp() {
+  const mine = myOps();
+  const blocked = new Set();
+  for (const o of mine) {
+    const key = o.entityType + '|' + o.entityId;
+    if (o.status === 'pending' && !blocked.has(key)) {
+      if (/^NEW-/.test(o.entityId) && o.operation === 'update') { blocked.add(key); continue; } // waits for its create
+      return o;
+    }
+    if (o.status === 'conflict' || o.status === 'pending') blocked.add(key);
+  }
+  return null;
+}
+async function drainRun() {
+  let changed = false;
+  try {
+    for (let guard = 0; guard < 200; guard++) {
+      if (!isReady() || navigator.onLine === false) break;
+      const op = nextOp();
+      if (!op) break;
+      const res = await sendOp(op);
+      if (res === 'stop') break;
+      changed = true;
+    }
+  } finally {
+    if (changed) { saveCache(); render(); }
+  }
+}
+function finishOp(op) { OUTBOX = OUTBOX.filter(o => o !== op); outboxSave(); }
+function rejectOp(op, msg) {
+  op.status = 'rejected'; op.error = msg || 'Not saved.';
+  if (op.operation === 'create') OUTBOX.forEach(o => { if (o !== op && o.entityType === op.entityType && o.entityId === op.entityId && o.status === 'pending') { o.status = 'rejected'; o.error = 'The new record it belongs to was not saved.'; } });
+  outboxSave();
+  toast('Not saved: ' + op.error, true);
+}
+/* returns 'stop' (offline or server busy: keep the queue), or 'next' */
+async function sendOp(op) {
+  op.status = 'sending';
+  try {
+    if (op.evidenceId && !op.changedFields.EvidenceUrl && !LEGACY_BACKEND) {
+      const photo = await evGet(op.evidenceId);
+      if (!photo) { rejectOp(op, 'The photo was lost on this device. Mark it Done again.'); return 'next'; }
+      const up = await apiRaw('uploadEvidence', { evidenceId: op.evidenceId, base64Jpeg: photo, entityId: /^NEW-/.test(op.entityId) ? '' : op.entityId, operationId: op.operationId, deviceId: DEVICE_ID });
+      if (!up.ok) {
+        if (/Unsupported action/i.test(up.error || '')) { LEGACY_BACKEND = true; rejectOp(op, 'Photo proof needs the v7.2 server update. Add a note instead.'); return 'next'; }
+        if (up.retryable || !up.code || up.code >= 500 || up.code === 401) { op.status = 'pending'; op.error = up.error || ''; return 'stop'; }
+        rejectOp(op, up.error); return 'next';
+      }
+      op.changedFields.EvidenceUrl = up.fileUrl;
+      outboxSave();
+    }
+    if (LEGACY_BACKEND) return await sendLegacy(op);
+    const body = { operationId: op.operationId, entityType: op.entityType, entityId: /^NEW-/.test(op.entityId) ? '' : op.entityId, operation: op.operation,
+      baseVersion: op.baseVersion, changedFields: op.changedFields, evidenceId: op.evidenceId, deviceId: op.deviceId, clientTimestamp: op.clientTimestamp };
+    const res = await apiRaw('commitOperation', body);
+    if (res.ok) {
+      const oldId = op.entityId;
+      if (op.operation === 'create' && res.entityId && res.entityId !== oldId) remapTempId(op.entityType, oldId, res.entityId);
+      mergeServerRow(op.entityType, res.entityId || op.entityId, res.row);
+      // later changes from this device were made on top of this one
+      OUTBOX.forEach(o => { if (o !== op && o.entityType === op.entityType && o.entityId === (res.entityId || op.entityId) && Number(o.baseVersion || 0) < Number(res.newVersion || 0)) o.baseVersion = Number(res.newVersion); });
+      if (op.evidenceId) evDel(op.evidenceId);
+      finishOp(op);
+      applyPendingToDb();
+      return 'next';
+    }
+    if (res.conflict) {
+      op.status = 'conflict';
+      op.conflict = { currentVersion: res.currentVersion, fields: res.conflictFields || [], current: res.current || null };
+      outboxSave();
+      toast(`${op.entityId} changed on another device. Choose which version to keep.`, true);
+      return 'next';
+    }
+    if (/Unsupported action/i.test(res.error || '')) { LEGACY_BACKEND = true; return await sendLegacy(op); }
+    if (res.retryable || !res.code || res.code >= 500 || res.code === 401) { op.status = 'pending'; op.error = res.error || ''; return 'stop'; }
+    rejectOp(op, res.error);
+    return 'next';
+  } catch (e) {
+    op.status = 'pending'; op.error = '';
+    return 'stop'; // offline: try again later
+  }
+}
+/* v7.1 server (before the backend PR is merged): send through the old calls */
+async function sendLegacy(op) {
+  const c = op.changedFields;
+  if (op.entityType !== 'Items') { rejectOp(op, 'Interfaces need the v7.2 server update.'); return 'next'; }
+  if (op.evidenceId && !c.EvidenceUrl) { rejectOp(op, 'Photo proof needs the v7.2 server update. Add a note instead.'); return 'next'; }
+  let r;
+  if (op.operation === 'create') {
+    r = await apiCall('addItem', { item: c.Item, owner: c.Owner, due: c.Due, priority: c.Priority });
+    remapTempId('Items', op.entityId, r.id);
+  } else {
+    const p = { id: op.entityId };
+    if (c.Status !== undefined) { p.status = c.Status === 'Done' ? 'Done' : 'Open'; p.actionLabel = c.Status === 'Done' ? 'Done' : 'Reopened'; }
+    if (c.Evidence) { p.evidence = c.Evidence; p.evidenceDate = c.EvidenceDate || todayIso(); }
+    if (c.SnoozeUntil !== undefined) { p.snoozeUntil = c.SnoozeUntil; p.actionLabel = p.actionLabel || 'Snoozed'; }
+    r = await apiCall('updateItem', p);
+  }
+  if (r && r.items) DB.items = r.items;
+  finishOp(op);
+  applyPendingToDb();
+  return 'next';
+}
+
+function updateOutboxChip() {
+  const el = document.getElementById('outboxChip');
+  if (!el) return;
+  const mine = myOps();
+  const conf = mine.filter(o => o.status === 'conflict').length;
+  const rej = mine.filter(o => o.status === 'rejected').length;
+  const pend = mine.filter(o => o.status === 'pending' || o.status === 'sending').length;
+  let txt = 'Synced', cls = 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+  if (conf) { txt = `Conflict ${conf}`; cls = 'bg-rose-500/15 text-rose-400 border-rose-500/30'; }
+  else if (rej) { txt = `Not saved ${rej}`; cls = 'bg-rose-500/15 text-rose-400 border-rose-500/30'; }
+  else if (pend) { txt = `Pending ${pend}`; cls = 'bg-amber-500/15 text-amber-400 border-amber-500/30'; }
+  el.className = `shrink-0 ml-2 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${cls}`;
+  el.textContent = txt;
+  el.classList.toggle('hidden', !FB_USER);
+}
+function opLabel(o) {
+  const c = o.changedFields || {};
+  if (o.operation === 'create') return `New ${o.entityType === 'Interfaces' ? 'interface' : 'task'}: ${c.Item || c.Description || ''}`;
+  const parts = Object.keys(c).filter(k => !/^(EvidenceDate|EvidenceUrl)$/.test(k)).map(k => k === 'Status' ? `Status → ${c[k]}` : (k === 'SnoozeUntil' ? `Snooze → ${c[k]}` : k));
+  return `${o.entityId}: ${parts.join(', ')}${o.evidenceId ? ' (with photo)' : ''}`;
+}
+function openOutbox() {
+  const mine = myOps();
+  const tone = { pending: 'text-amber-400', sending: 'text-amber-400', conflict: 'text-rose-400', rejected: 'text-rose-400' };
+  const word = { pending: 'Waiting to send', sending: 'Sending', conflict: 'Changed on another device', rejected: 'Not saved' };
+  openModal('Changes on this device', `
+    <p class="text-xs txt-muted">${mine.length ? 'Changes are kept on this device until the server saves them. They are sent before new data is loaded.' : 'Everything on this device is saved.'}</p>
+    ${mine.map(o => `<div class="card-sub p-3 text-xs space-y-1.5">
+      <div class="flex justify-between gap-2"><span class="font-semibold">${esc(opLabel(o))}</span><span class="font-bold shrink-0 ${tone[o.status] || ''}">${esc(word[o.status] || o.status)}</span></div>
+      ${o.status === 'conflict' ? `<div class="txt-muted">Someone changed ${esc((o.conflict && o.conflict.fields || []).join(', ') || 'this record')} after you. Keep yours or use theirs.</div>
+        <div class="flex gap-1.5"><button onclick="keepMine('${esc(o.operationId)}')" class="flex-1 py-2 rounded-xl bg-blue-600 text-white font-semibold">Keep mine</button>
+        <button onclick="useLatest('${esc(o.operationId)}')" class="flex-1 py-2 rounded-xl card-sub font-semibold">Use latest</button></div>` : ''}
+      ${o.status === 'rejected' ? `<div class="text-rose-400">${esc(o.error)}</div>` : ''}
+      ${o.status !== 'conflict' ? `<button onclick="discardOp('${esc(o.operationId)}')" class="text-[11px] text-rose-400 hover:underline">Discard this change</button>` : ''}
+    </div>`).join('')}
+    ${mine.some(o => o.status === 'pending') ? `<button onclick="closeModal();drainOutbox()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-semibold text-xs flex items-center justify-center gap-1.5"><i data-lucide="send" class="w-4 h-4"></i>Send now</button>` : ''}
+  `);
+}
+function opById(id) { return OUTBOX.find(o => o.operationId === id); }
+function keepMine(id) {
+  const o = opById(id); if (!o) return;
+  o.baseVersion = Number(o.conflict && o.conflict.currentVersion) || o.baseVersion;
+  o.status = 'pending'; delete o.conflict;
+  outboxSave(); closeModal(); updateOutboxChip(); drainOutbox();
+}
+function useLatest(id) {
+  const o = opById(id); if (!o) return;
+  if (o.conflict && o.conflict.current) mergeServerRow(o.entityType, o.entityId, o.conflict.current);
+  if (o.evidenceId) evDel(o.evidenceId);
+  finishOp(o); applyPendingToDb(); saveCache(); closeModal(); updateOutboxChip(); render();
+  toast('Using the latest version.');
+}
+function discardOp(id) {
+  const o = opById(id); if (!o) return;
+  if (!confirm('Discard this change? It will not be saved.')) return;
+  if (o.evidenceId) evDel(o.evidenceId);
+  if (o.operation === 'create') {
+    const list = listFor(o.entityType), i = list.findIndex(r => r.ID === o.entityId);
+    if (i >= 0) list.splice(i, 1);
+    OUTBOX = OUTBOX.filter(x => !(x.entityType === o.entityType && x.entityId === o.entityId));
+    outboxSave();
+  } else finishOp(o);
+  saveCache(); closeModal(); updateOutboxChip(); loadBootstrap(true);
+}
+window.addEventListener('online', () => drainOutbox());
+
+/* ---------- Tasks: done with proof (note or photo), snooze, reopen, history ---------- */
+function canEdit() { return !ME || can('EDIT_TASKS'); }
+function openDoneModal(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  openModal(`Done with proof · ${id}`, `
+    <div class="text-xs font-medium">${esc(row.Item)}</div>
+    <div><label class="text-xs font-semibold">Proof note</label><textarea id="dnNote" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Letter AHT-xxx issued 14 Dec">${esc(row.Evidence || '')}</textarea></div>
+    <div><label class="text-xs font-semibold flex items-center gap-1.5"><i data-lucide="camera" class="w-3.5 h-3.5"></i>Photo (optional)</label>
+      <input id="dnPhoto" type="file" accept="image/*" onchange="previewProof(this)" class="w-full mt-1 text-xs" /></div>
+    <img id="dnPrev" alt="Proof photo" class="hidden w-full max-h-56 object-contain rounded-xl" />
+    <p class="text-[11px] txt-muted">A note or a photo is needed. The photo is made smaller on this device and kept here until it is sent.</p>
+    <button onclick="submitDone('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Mark Done</button>
+  `);
+}
+function previewProof(input) {
+  const f = input.files && input.files[0], img = document.getElementById('dnPrev');
+  if (!f || !img) return;
+  img.src = URL.createObjectURL(f); img.classList.remove('hidden');
+}
+async function compressPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error('This photo could not be read.')); im.src = url; });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    let out = c.toDataURL('image/jpeg', 0.75);
+    if (out.length > 2500000) out = c.toDataURL('image/jpeg', 0.55);
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function submitDone(id) {
+  const note = (document.getElementById('dnNote').value || '').trim();
+  const file = (document.getElementById('dnPhoto').files || [])[0];
+  if (!note && !file) return toast('Add a proof note or a photo first.', true);
+  let evidenceId = '';
+  if (file) {
+    try { const data = await compressPhoto(file); evidenceId = newId(); await evPut(evidenceId, data); }
+    catch (e) { return toast(e.message, true); }
+  }
+  closeModal();
+  queueOp('Items', id, 'update', { Status: 'Done', Evidence: note || 'Photo proof', EvidenceDate: todayIso() }, evidenceId);
+  toast(`${id} marked Done`);
+}
+async function openItemHistory(id) {
+  if (/^NEW-/.test(id)) return toast('This task is not saved on the server yet.', true);
+  openModal(`History · ${id}`, '<div class="text-xs txt-muted">Loading…</div>');
+  try {
+    const r = await apiCall('getItemHistory', { id });
+    const log = (r.log || []).slice().reverse(), tx = (r.transactions || []).slice().reverse();
+    document.getElementById('modalBody').innerHTML = `
+      ${log.length ? log.map(l => `<div class="card-sub p-2.5 text-xs"><div class="flex justify-between gap-2"><span class="font-semibold">${esc(l.Action)}</span><span class="txt-muted">${esc(fmtStamp(l.Timestamp))}</span></div><div class="txt-muted">${esc(l.By)}${l.Note ? ' · ' + esc(l.Note) : ''}</div></div>`).join('') : '<div class="text-xs txt-muted">No history rows yet.</div>'}
+      ${tx.length ? `<h4 class="text-xs font-bold uppercase txt-muted pt-1">Sync record</h4>${tx.map(t => `<div class="text-[11px] txt-muted">${esc(fmtStamp(t.When))} · ${esc(t.Who)} · ${esc(t.Result)}${t.Fields ? ' · ' + esc(t.Fields) : ''}</div>`).join('')}` : ''}`;
+  } catch (e) {
+    document.getElementById('modalBody').innerHTML = `<div class="text-xs text-rose-400">${esc(/Unsupported action/i.test(e.message) ? 'History needs the v7.2 server update.' : e.message)}</div>`;
+  }
+}
+
+/* ---------- Tasks filters ---------- */
+const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'Waiting on Others', 'Done'];
+const isOpenItem = i => !/^(Done|Dropped)$/i.test(String(i.Status || ''));
+const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
+const firstName = s => String(s || '').toLowerCase().replace(/mahmood/g, 'mahmoud').trim().split(/[\s,/]+/)[0] || '';
+function isMine(i) { return !ME || !ME.name || firstName(i.Owner) === firstName(ME.name); }
+function itemFilterMatch(i, f, today) {
+  const due = isoOf(i.Due), snoozed = isoOf(i.SnoozeUntil) > today;
+  if (f === 'Done') return /^Done$/i.test(i.Status);
+  if (!isOpenItem(i)) return false;
+  if (f === 'Overdue') return !!due && due < today;
+  if (f === 'Waiting on Others') return !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(i.Status);
+  if (f === 'My Today') return isMine(i) && !snoozed && ((due && due <= today) || (!due && /critical|high/i.test(i.Priority || '')));
+  return true;
+}
+
+/* ---------- Interfaces (between packages) ---------- */
+function viewInterfaces() {
+  if (DB.interfaces === undefined) return `<div class="card p-6 text-center text-xs txt-muted">Interfaces arrive with the v7.2 server update.</div>`;
+  const all = DB.interfaces || [];
+  const f = STATE.intFilter || 'Open';
+  const isOpen = r => !/clear|closed/i.test(String(r.Status || ''));
+  const list = all.filter(r => (f === 'All' || (f === 'Open' && isOpen(r)) || (f === 'Overdue' && r.Flag === 'Overdue') || (f === 'Next 30 days' && r.Flag === 'Within 30 days'))
+    && (!STATE.search || JSON.stringify(r).toLowerCase().includes(STATE.search)))
+    .sort((a, b) => String(isoOf(a.NeedBy) || '9999').localeCompare(String(isoOf(b.NeedBy) || '9999')));
+  const count = x => x === 'All' ? all.length : all.filter(r => x === 'Open' ? isOpen(r) : (x === 'Overdue' ? r.Flag === 'Overdue' : r.Flag === 'Within 30 days')).length;
+  const flagCls = fl => fl === 'Overdue' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : (fl === 'Within 30 days' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'bg-slate-500/15 txt-muted border-slate-500/30');
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl lg:text-2xl font-extrabold">Interfaces</h1>
+        <p class="text-xs txt-muted">Where one package needs another by a date (for example piles before pile caps)</p>
+      </div>
+      ${canEdit() ? `<button onclick="openAddInterface()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Add Interface</button>` : ''}
+    </div>
+    <div class="flex flex-wrap gap-2">
+      ${['Open', 'Overdue', 'Next 30 days', 'All'].map(x => `<button onclick="STATE.intFilter='${x}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${f === x ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${x} (${count(x)})</button>`).join('')}
+    </div>
+    <div class="space-y-2.5">
+      ${list.map(r => {
+        const pend = opsFor('Interfaces', r.ID);
+        return `<div class="card p-3.5 space-y-2">
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="font-mono font-bold text-blue-400">${esc(r.ID)}</span>
+            <span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(r.Package)}${r.OtherPackage ? ' ↔ ' + esc(r.OtherPackage) : ''}</span>
+            <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(r.Status)}">${esc(r.Status || 'Open')}</span>
+            ${r.Flag ? `<span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${flagCls(r.Flag)}">${esc(r.Flag)}</span>` : ''}
+            ${pend.length ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">${pend.some(o => o.status === 'conflict') ? 'Conflict' : 'Pending'}</span>` : ''}
+          </div>
+          <div class="text-sm font-medium leading-snug">${esc(r.Description)}</div>
+          <div class="text-[11px] txt-muted">${r.NeedBy ? 'Needed by ' + esc(isoOf(r.NeedBy) || r.NeedBy) : 'No date'}${r.DaysLeft !== '' && r.DaysLeft != null ? ' · ' + esc(r.DaysLeft) + ' days' : ''}${r.Owner ? ' · ' + esc(r.Owner) : ''}${r.Notes ? ' · ' + esc(r.Notes) : ''}</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${canEdit() ? ['Open', 'Agreed', 'Cleared', 'Closed'].filter(s => s !== (r.Status || 'Open')).map(s => `<button onclick="setInterfaceStatus('${esc(r.ID)}','${s}')" class="btn-touch px-2.5 rounded-xl card-sub text-[11px] font-semibold">${s}</button>`).join('') : ''}
+            <button onclick="openActivity360(${esc(JSON.stringify(r.Package || ''))}, ${esc(JSON.stringify([r.ScopeKey, r.Package, r.OtherPackage].filter(Boolean).join(',')))})" class="btn-touch px-2.5 rounded-xl card-sub text-[11px] font-semibold flex items-center gap-1"><i data-lucide="radar" class="w-3.5 h-3.5"></i>360</button>
+          </div>
+        </div>`;
+      }).join('') || '<div class="card p-8 text-center text-xs txt-muted">No interfaces match this filter.</div>'}
+    </div>`;
+}
+function setInterfaceStatus(id, status) { queueOp('Interfaces', id, 'update', { Status: status }); toast(`${id} → ${status}`); }
+function openAddInterface() {
+  const pk = ['Marine', 'Piling', 'Substructure', 'Bridge', 'MEP', 'Civil', 'Landscape', 'Structure'];
+  openModal('Add Interface', `
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Package</label><select id="ifPkg" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none">${pk.map(p => `<option>${p}</option>`).join('')}</select></div>
+      <div><label class="text-xs font-semibold">Needs / affects</label><select id="ifOther" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none">${pk.map(p => `<option>${p}</option>`).join('')}</select></div>
+    </div>
+    <div><label class="text-xs font-semibold">What is needed</label><textarea id="ifDesc" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Pile cut-off and testing done before pile cap rebar"></textarea></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Needed by</label><input id="ifNeed" type="date" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      <div><label class="text-xs font-semibold">Owner</label><input id="ifOwner" value="${esc((ME && ME.name) || '')}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <div><label class="text-xs font-semibold">Keyword (for the 360 view)</label><input id="ifKey" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="e.g. pile cap, PC-3" /></div>
+    <button onclick="submitInterface()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save Interface</button>
+  `);
+}
+function submitInterface() {
+  const desc = document.getElementById('ifDesc').value.trim();
+  if (!desc) return toast('Describe what is needed first.', true);
+  const c = { Package: document.getElementById('ifPkg').value, OtherPackage: document.getElementById('ifOther').value, Description: desc,
+    NeedBy: document.getElementById('ifNeed').value, Owner: document.getElementById('ifOwner').value.trim(), ScopeKey: document.getElementById('ifKey').value.trim(), Status: 'Open' };
+  closeModal();
+  queueOp('Interfaces', 'NEW-' + newId().slice(0, 8), 'create', c);
+  toast('Interface saved on this device');
+}
+
+/* ---------- Daily Brief (My Day) ---------- */
+const BRIEF_ORDER = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'PD_SUMMARY'];
+function briefBlock() {
+  if (!DB || DB.dailyBrief === undefined) return '';
+  const rows = (DB.dailyBrief || []).slice().sort((a, b) => {
+    const ia = BRIEF_ORDER.indexOf(String(a.Question || '').toUpperCase()), ib = BRIEF_ORDER.indexOf(String(b.Question || '').toUpperCase());
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  const bell = alertsOfferable() ? `<button onclick="enableAlerts()" class="px-2.5 py-1 rounded-lg card-sub text-[11px] font-semibold flex items-center gap-1"><i data-lucide="bell" class="w-3.5 h-3.5"></i>Turn on alerts</button>` : '';
+  if (!rows.length) return `<div class="card p-4 flex items-center justify-between gap-2 text-xs txt-muted"><span>No Daily Brief yet. It shows here after the morning run writes it.</span>${bell}</div>`;
+  const day = isoOf(rows[0].Date);
+  return `<div class="card p-4 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">Daily Brief</h2>
+      <div class="flex items-center gap-2"><span class="text-[11px] ${day && day < serverToday() ? 'text-amber-400' : 'txt-muted'}">${esc(fmtDateLong(day))}${day && day < serverToday() ? ' · not today' : ''}</span>${bell}</div></div>
+    ${rows.map(r => `<div class="card-sub p-3">
+      <div class="text-[11px] font-bold text-blue-400">${esc(r.QuestionText || r.Question)}</div>
+      <div class="text-xs mt-1 whitespace-pre-line">${esc(r.Answer)}</div>
+      ${r.Refs ? `<div class="text-[10px] txt-muted mt-1">Refs: ${esc(r.Refs)}</div>` : ''}
+    </div>`).join('')}
+  </div>`;
+}
+
+/* ---------- Activity 360: one package or keyword across every register ---------- */
+function openActivity360(label, keyword, skipLoad) {
+  if (!DB) return;
+  const words = String(keyword || label || '').split(/[,;]+/).map(s => s.trim()).filter(s => s.length >= 3);
+  if (!words.length) return toast('Add a keyword to see the 360 view.', true);
+  const drawer = document.getElementById('partyDrawer');
+  document.getElementById('drawerKicker').textContent = 'Activity 360°';
+  document.getElementById('drawerTitle').textContent = label || words[0];
+  document.getElementById('drawerBackdrop').classList.remove('hidden');
+  drawer.classList.add('drawer-enter');
+  if (!skipLoad && missingTabs(['scheduleLookahead']).some(k => !failedRecently(k)) && isReady()) {
+    document.getElementById('drawerBody').innerHTML = '<div class="text-xs txt-muted">Loading Lookahead…</div>';
+    ensureTabs(['scheduleLookahead']).then(() => { if (drawer.classList.contains('drawer-enter')) openActivity360(label, keyword, true); });
+    return;
+  }
+  const re = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i');
+  const hit = o => re.test(Object.values(o || {}).join(' '));
+  const latest = e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE';
+  const groups = [
+    ['Open tasks', (DB.items || []).filter(i => isOpenItem(i) && hit(i)), i => [i.ID, i.Item, i.Status + (i.Due ? ' · due ' + isoOf(i.Due) : '')]],
+    ['Interfaces', (DB.interfaces || []).filter(hit), r => [r.ID, r.Description, (r.Status || 'Open') + (r.Flag ? ' · ' + r.Flag : '')]],
+    ['Engineering', (DB.engineering || []).filter(e => latest(e) && hit(e)), e => [e.Ref, e.Title, e.Status]],
+    ['Procurement', (DB.procurement || []).filter(hit), p => [p.Ref, p.Description || p.Name, p.ActionBucket]],
+    ['QA/QC', (DB.qaqc || []).filter(hit), q => [q.Ref, q.Description, q.Status]],
+    ['Lookahead', (DB.scheduleLookahead || []).filter(hit), l => [l.ActivityID || '', l.Name, (l.Start || '') + ' → ' + (l.Finish || '')]]
+  ];
+  document.getElementById('drawerBody').innerHTML = `
+    <div class="text-[11px] txt-muted">Matching: ${esc(words.join(', '))}</div>
+    <div class="grid grid-cols-3 gap-2 text-center">${groups.map(g => `<div class="card-sub p-2"><div class="text-lg font-extrabold text-blue-400">${g[1].length}</div><div class="text-[10px] txt-muted">${g[0]}</div></div>`).join('')}</div>
+    ${groups.filter(g => g[1].length).map(g => `<div class="space-y-1.5">
+      <h3 class="text-xs font-bold uppercase txt-muted">${g[0]} (${g[1].length})</h3>
+      ${g[1].slice(0, 8).map(o => { const t = g[2](o); return `<div class="card-sub p-2.5 text-xs"><div class="flex justify-between gap-2"><span class="font-bold text-blue-400">${esc(t[0])}</span><span class="txt-muted text-right">${esc(t[2] || '')}</span></div><div>${esc(t[1] || '')}</div></div>`; }).join('')}
+      ${g[1].length > 8 ? `<div class="text-[11px] txt-muted">+${g[1].length - 8} more. Use search to see them all.</div>` : ''}
+    </div>`).join('') || '<div class="text-xs txt-muted">Nothing matches yet.</div>'}`;
+  lucide.createIcons();
+}
+
+/* ---------- Alerts (Firebase Cloud Messaging, Home Screen app) ---------- */
+let MSG_P = null;
+function loadMessaging() {
+  if (window.firebase && firebase.messaging) return Promise.resolve();
+  if (!MSG_P) MSG_P = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = './vendor/firebase-messaging-compat.js'; sc.onload = resolve; sc.onerror = () => { MSG_P = null; reject(new Error('Alerts module failed to load')); };
+    document.head.appendChild(sc);
+  });
+  return MSG_P;
+}
+function pushCfg() { try { return JSON.parse(localStorage.getItem(LS_PUSHCFG) || '{}'); } catch (e) { return {}; } }
+function pushSupported() { return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window; }
+function isStandalone() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+function alertsOn() { return !!localStorage.getItem(LS_PUSHTOK) && pushSupported() && Notification.permission === 'granted'; }
+function alertsOfferable() { return !!pushCfg().ready && !alertsOn() && isReady(); }
+function deviceLabel() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Macintosh/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows';
+  return 'Device';
+}
+async function getAlertToken() {
+  const pc = pushCfg();
+  await loadMessaging();
+  const reg = await navigator.serviceWorker.ready;
+  return firebase.messaging().getToken({ vapidKey: pc.vapidKey, serviceWorkerRegistration: reg });
+}
+async function enableAlerts() {
+  if (!isReady()) return toast('Sign in first.', true);
+  const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+  if (!pushSupported() || (apple && !isStandalone())) return toast(apple ? 'On iPhone and iPad, open the Home Screen app to turn on alerts.' : 'This browser cannot show alerts.', true);
+  if (!pushCfg().ready) return toast('Alerts are not set up on the server yet.', true);
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return toast('Alerts are blocked for this app. Allow them in Settings > Notifications.', true);
+  try {
+    const token = await getAlertToken();
+    if (!token) throw new Error('No alert token was issued.');
+    await apiCall('registerPushToken', { token, deviceLabel: deviceLabel(), active: true });
+    localStorage.setItem(LS_PUSHTOK, token);
+    toast('Alerts are on for this device.');
+    render();
+  } catch (e) { toast('Could not turn on alerts: ' + e.message, true); }
+}
+async function disableAlerts(silent) {
+  const token = localStorage.getItem(LS_PUSHTOK);
+  if (!token) return;
+  try { await apiCall('registerPushToken', { token, active: false }); } catch (e) {}
+  try { await loadMessaging(); await firebase.messaging().deleteToken(); } catch (e) {}
+  localStorage.removeItem(LS_PUSHTOK);
+  if (!silent) { toast('Alerts are off for this device.'); render(); }
+}
+let ALERT_TOKEN_CHECKED = false;
+async function refreshAlertToken() { // the token can change; register the new one once per session
+  if (ALERT_TOKEN_CHECKED || !alertsOn() || !pushCfg().ready) return;
+  ALERT_TOKEN_CHECKED = true;
+  try {
+    const t = await getAlertToken();
+    if (t && t !== localStorage.getItem(LS_PUSHTOK)) { await apiCall('registerPushToken', { token: t, deviceLabel: deviceLabel(), active: true }); localStorage.setItem(LS_PUSHTOK, t); }
+  } catch (e) {}
+}
+
 
 async function setConflictStatus(id, settled) {
   const note = settled ? (prompt('Resolution note (optional):') || 'Settled via dashboard') : '';
@@ -2077,6 +2624,9 @@ function openSetupModal() {
       <input id="cfgUrl" value="${esc(CFG.url)}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" /></div>
     <button onclick="saveSetup()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Save & Continue</button>
     ${DB ? `<button onclick="closeModal();openHealth()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">System health</button>` : ''}
+    ${isReady() && pushCfg().ready ? (alertsOn()
+      ? `<button onclick="closeModal();disableAlerts()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="bell-off" class="w-3.5 h-3.5"></i>Turn off alerts on this device</button>`
+      : `<button onclick="closeModal();enableAlerts()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="bell" class="w-3.5 h-3.5"></i>Turn on alerts on this device</button>`) : ''}
     <p class="text-[10px] txt-muted text-center">Page v${PAGE_VERSION}</p>
   `);
 }
@@ -2102,12 +2652,18 @@ function openQuickAdd(mode) {
     openModal('Quick Add — Follow-up / Reminder', tabs + `
       <div><label class="text-xs font-semibold">What needs to be done?</label><textarea id="qaItem" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g., Chase Masirah for revised quay wall drawing"></textarea></div>
       <div class="grid grid-cols-2 gap-2">
-        <div><label class="text-xs font-semibold">Owner / Party</label><input id="qaOwner" value="Mahmood" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+        <div><label class="text-xs font-semibold">Owner / Party</label><input id="qaOwner" value="${esc((ME && ME.name && firstName(ME.name) !== 'mahmoud') ? ME.name : 'Mahmood')}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
         <div><label class="text-xs font-semibold">Due Date</label><input id="qaDue" type="date" value="${todayIso()}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
       </div>
-      <div><label class="text-xs font-semibold">Priority</label>
-        <select id="qaPrio" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"><option>Critical</option><option selected>High</option><option>Med</option><option>Low</option></select></div>
-      <button onclick="submitQuickFollowup()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save to Google Sheet</button>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs font-semibold">Priority</label>
+          <select id="qaPrio" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"><option>Critical</option><option selected>High</option><option>Med</option><option>Low</option></select></div>
+        <div><label class="text-xs font-semibold">Waiting on (optional)</label><input id="qaWait" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Lines & Visions" /></div>
+      </div>
+      <div><label class="text-xs font-semibold">Part of task (optional)</label>
+        <select id="qaParent" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"><option value="">None</option>${((DB && DB.items) || []).filter(i => isOpenItem(i) && !i.ParentID).slice(0, 150).map(i => `<option value="${esc(i.ID)}">${esc(i.ID)} · ${esc(String(i.Item || '').slice(0, 60))}</option>`).join('')}</select></div>
+      ${ME && can('VIEW_CM_PRIVATE_INBOX') ? `<label class="flex items-center gap-2 text-xs"><input id="qaPriv" type="checkbox" /> Only me (CM private)</label>` : ''}
+      <button onclick="submitQuickFollowup()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save task</button>
     `);
   } else if (mode === 'meeting') {
     openModal('Quick Add — Meeting', tabs + `
@@ -2155,16 +2711,19 @@ function openEditActivity(id) {
   `);
 }
 
-async function submitQuickFollowup() {
+function submitQuickFollowup() {
   const item = document.getElementById('qaItem').value.trim();
   if (!item) return toast('Enter a description first', true);
-  const payload = { item, owner: document.getElementById('qaOwner').value.trim() || 'Mahmood', due: document.getElementById('qaDue').value, priority: document.getElementById('qaPrio').value };
-  closeModal(); toast('Saving follow-up…');
-  try {
-    const res = await apiPost('addItem', payload);
-    DB.items = res.items; saveCache(); render();
-    toast(`Saved ${res.id}`);
-  } catch (e) { toast(e.message, true); }
+  const c = { Item: item, Owner: document.getElementById('qaOwner').value.trim() || 'Mahmood', Due: document.getElementById('qaDue').value,
+    Priority: document.getElementById('qaPrio').value, Status: 'Open' };
+  const wait = document.getElementById('qaWait').value.trim(), parent = document.getElementById('qaParent').value;
+  if (wait) c.WaitingOn = wait;
+  if (parent) c.ParentID = parent;
+  const priv = document.getElementById('qaPriv');
+  if (priv && priv.checked) c.PrivateToCM = 'TRUE';
+  closeModal();
+  queueOp('Items', 'NEW-' + newId().slice(0, 8), 'create', c);
+  toast('Task saved on this device');
 }
 
 async function submitQuickMeeting() {
@@ -2379,7 +2938,7 @@ function viewMyDay() {
     </div>`;
 
   if (DB.dayLog === undefined) {
-    return nav + `<div class="card p-6 text-center text-xs txt-muted">Day_Log is not set up yet. In the Sheet run Dashboard → Set up v5.5 tabs, then deploy a new version.</div>`;
+    return nav + (isToday ? briefBlock() : '') + `<div class="card p-6 text-center text-xs txt-muted">Day_Log is not set up yet. In the Sheet run Dashboard → Set up v5.5 tabs, then deploy a new version.</div>`;
   }
   const rows = dayRows(d);
   if (rows === null) return nav + `<div class="card p-6 text-center text-xs txt-muted">Loading ${esc(d)}…</div>` + insightsBlock(d);
@@ -2417,7 +2976,7 @@ function viewMyDay() {
     : `<h2 class="font-bold text-sm mt-1">${title1}</h2>${groupedLists(openList, false) || `<div class="card p-5 text-center text-xs txt-muted">No To Do rows for ${esc(d)} yet. They arrive when your Daily Brief writes Day_Log.</div>`}
        ${doneList.length ? `<h2 class="font-bold text-sm mt-1">${title2}</h2>${groupedLists(doneList, true)}` : ''}`;
 
-  return `<div class="space-y-4">${nav}${tiles}${firstBlock}${insightsBlock(d)}</div>`;
+  return `<div class="space-y-4">${nav}${isToday ? briefBlock() : ''}${tiles}${firstBlock}${insightsBlock(d)}</div>`;
 }
 
 /* ---------- v5.5 auto-refresh: ping every 60 s, reload only when lastSync changed ---------- */
@@ -2429,6 +2988,7 @@ async function pingRefresh() {
   if (document.querySelector('#modalRoot:not(.hidden)')) return;
   PING_BUSY = true;
   try {
+    if (myOps().some(o => o.status === 'pending')) await drainOutbox();
     const r = await apiGet('ping');
     if (r.lastSync && DB && r.lastSync !== DB.lastSync) {
       Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]);
@@ -2468,6 +3028,7 @@ async function firebaseConfigV7() {
     if (!data.ok || !data.firebase) throw new Error(data.error || 'Sign-in is not set up on the server yet.');
     const fb = Object.assign({}, data.firebase, { apiKey: String(data.firebase.apiKey || '').trim().replace(/^["']|["']$/g, '') });
     localStorage.setItem(LS_FBCFG, JSON.stringify(fb));
+    localStorage.setItem(LS_PUSHCFG, JSON.stringify(data.push || {}));
     return fb;
   } catch (err) {
     if (cached && cached.apiKey) return cached;
@@ -2520,6 +3081,12 @@ async function signInV7() {
 }
 
 async function signOutV7() {
+  const left = myOps().length;
+  if (left && !confirm(`${left} change${left > 1 ? 's' : ''} on this device ${left > 1 ? 'are' : 'is'} not saved yet. Sign out and lose ${left > 1 ? 'them' : 'it'}?`)) return;
+  const me = myEmail();
+  OUTBOX.filter(o => o.owner === me && o.evidenceId).forEach(o => evDel(o.evidenceId));
+  OUTBOX = OUTBOX.filter(o => o.owner !== me); outboxSave();
+  if (FB_USER) await disableAlerts(true);
   DB = null; ME = null;
   clearCache();
   Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]);
@@ -2538,6 +3105,7 @@ async function startAuthV7() {
     AUTH.getRedirectResult().catch(err => showSignIn(isKeyError(err) ? keyErrorText() : err.message));
     AUTH.onAuthStateChanged(user => {
       FB_USER = user;
+      updateOutboxChip();
       if (!user) { DB = null; ME = null; clearCache(); Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]); applyRoleUi(); showSignIn(); return; }
       if (DB && DB.me && String(DB.me.email || '').toLowerCase() !== String(user.email || '').toLowerCase()) {
         DB = null; ME = null; clearCache();
@@ -2556,6 +3124,8 @@ async function startAuthV7() {
 (async function boot() {
   const cached = await loadCachedDb();
   if (cached && !DB) { DB = cached; ME = DB.me || null; }
+  await outboxLoad();
+  if (DB) applyPendingToDb();
   if (DB) {
     const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
     STATE.date = rich.length ? rich[rich.length - 1] : ((DB.daily || []).slice(-1)[0]?.Date || todayIso());

@@ -1,15 +1,15 @@
-/* 1206 Command Center service worker (v7.1).
+/* 1206 Command Center service worker (v7.2).
    - The page shell (this site's own files) opens from the cache at once and is
      refreshed in the background, so the Home Screen app starts fast and offline.
    - A new VERSION re-downloads every shell file and replaces the old cache.
    - Data calls (Apps Script) and sign-in calls (Google / Firebase) are never cached.
-   - push / notificationclick are ready for Phase 3 (nothing subscribes yet).
+   - push / notificationclick show the alerts the server sends (FCM data messages).
    Keep VERSION equal to PAGE_VERSION in index.html (the CSS check workflow tests it). */
-const VERSION = '7.1.1';
+const VERSION = '7.2.0';
 const CACHE = 'p1206-cmd-v' + VERSION;
 const SHELL = [
   './', './index.html', './manifest.json', './styles.css',
-  './vendor/icons.js', './vendor/firebase-app-compat.js', './vendor/firebase-auth-compat.js', './vendor/chart.umd.js',
+  './vendor/icons.js', './vendor/firebase-app-compat.js', './vendor/firebase-auth-compat.js', './vendor/firebase-messaging-compat.js', './vendor/chart.umd.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
 ];
 
@@ -44,19 +44,25 @@ self.addEventListener('fetch', e => {
   }));
 });
 
-/* Phase 3: push alerts. */
+/* Phase 3: push alerts. FCM sends { data: { title, body, url, tag } }. Only this site's own pages open on tap. */
+function safeTarget(u) {
+  try { const x = new URL(u || './', self.registration.scope); return x.origin === self.location.origin ? x.href : self.registration.scope; }
+  catch (err) { return self.registration.scope; }
+}
 self.addEventListener('push', e => {
-  let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || '1206 Command Center', {
-    body: d.body || '', icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { url: d.url || './' }
+  let raw = {};
+  try { raw = e.data ? e.data.json() : {}; } catch (err) { raw = { body: e.data ? e.data.text() : '' }; }
+  const d = raw.data || raw.notification || raw;
+  e.waitUntil(self.registration.showNotification(String(d.title || '1206 Command Center').slice(0, 80), {
+    body: String(d.body || '').slice(0, 200), icon: './icons/icon-192.png', badge: './icons/icon-192.png',
+    tag: d.tag ? String(d.tag).slice(0, 40) : undefined, data: { url: safeTarget(d.url) }
   }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const target = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
+  const target = safeTarget(e.notification.data && e.notification.data.url);
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if (c.url.startsWith(self.registration.scope)) { c.focus(); return; }
+    for (const c of list) if (c.url.startsWith(self.registration.scope)) { return c.focus(); }
     return self.clients.openWindow(target);
   }));
 });
