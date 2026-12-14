@@ -1,7 +1,7 @@
 /* 1206 Command Center service worker (v7.0).
    Caches the page itself and the pinned library files only. Data calls
    (Apps Script) and sign-in calls (Google / Firebase) are never cached. */
-const CACHE = 'p1206-cmd-v7.0';
+const CACHE = 'p1206-cmd-v7.0.1';
 const ASSETS = ['./', './index.html', './manifest.json'];
 const LIB_HOSTS = ['cdn.tailwindcss.com', 'cdn.jsdelivr.net', 'unpkg.com'];
 const LIB_PATHS = [/^https:\/\/www\.gstatic\.com\/firebasejs\//];

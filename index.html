@@ -199,7 +199,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.0';
+const PAGE_VERSION = '7.0.1';
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -2286,14 +2286,29 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').ca
 let AUTH = null;
 
 async function firebaseConfigV7() {
+  // v7.0.1: always ask the backend first, so a fixed key reaches every device on the next open;
+  // the saved copy is used only when the backend can't be reached (offline).
   const cached = JSON.parse(localStorage.getItem(LS_FBCFG) || 'null');
-  if (cached && cached.apiKey) return cached;
-  const sep = CFG.url.includes('?') ? '&' : '?';
-  const res = await fetch(`${CFG.url}${sep}action=config`);
-  const data = await res.json();
-  if (!data.ok || !data.firebase) throw new Error(data.error || 'Sign-in is not set up on the server yet.');
-  localStorage.setItem(LS_FBCFG, JSON.stringify(data.firebase));
-  return data.firebase;
+  try {
+    const sep = CFG.url.includes('?') ? '&' : '?';
+    const res = await fetch(`${CFG.url}${sep}action=config`, { cache: 'no-store' });
+    const data = await res.json();
+    if (!data.ok || !data.firebase) throw new Error(data.error || 'Sign-in is not set up on the server yet.');
+    const fb = Object.assign({}, data.firebase, { apiKey: String(data.firebase.apiKey || '').trim().replace(/^["']|["']$/g, '') });
+    localStorage.setItem(LS_FBCFG, JSON.stringify(fb));
+    return fb;
+  } catch (err) {
+    if (cached && cached.apiKey) return cached;
+    throw err;
+  }
+}
+
+function isKeyError(err) {
+  return /api-key-not-valid|invalid-api-key|api-key-expired/.test((err && (err.code || err.message)) || '');
+}
+function keyErrorText() {
+  localStorage.removeItem(LS_FBCFG);
+  return 'Sign-in key rejected by Firebase. The Construction Manager needs to set the correct Web API key (Firebase > Project settings > General) in Script Properties as FIREBASE_WEB_API_KEY, then reload this page.';
 }
 
 function showSignIn(msg, denied) {
@@ -2326,9 +2341,9 @@ async function signInV7() {
     await AUTH.signInWithPopup(provider);
   } catch (err) {
     if (/popup-blocked|popup-closed-by-user|operation-not-supported|web-storage-unsupported/.test(err.code || '')) {
-      try { await AUTH.signInWithRedirect(provider); return; } catch (e2) { showSignIn(e2.message); return; }
+      try { await AUTH.signInWithRedirect(provider); return; } catch (e2) { showSignIn(isKeyError(e2) ? keyErrorText() : e2.message); return; }
     }
-    showSignIn(err.message);
+    showSignIn(isKeyError(err) ? keyErrorText() : err.message);
   }
 }
 
@@ -2348,7 +2363,7 @@ async function startAuthV7() {
     if (!firebase.apps.length) firebase.initializeApp(cfg);
     AUTH = firebase.auth();
     await AUTH.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
-    AUTH.getRedirectResult().catch(err => showSignIn(err.message));
+    AUTH.getRedirectResult().catch(err => showSignIn(isKeyError(err) ? keyErrorText() : err.message));
     AUTH.onAuthStateChanged(user => {
       FB_USER = user;
       if (!user) { DB = null; ME = null; localStorage.removeItem(LS_CACHE); Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]); applyRoleUi(); showSignIn(); return; }
