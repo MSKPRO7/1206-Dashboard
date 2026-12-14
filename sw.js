@@ -5,7 +5,7 @@
    - Data calls (Apps Script) and sign-in calls (Google / Firebase) are never cached.
    - push / notificationclick are ready for Phase 3 (nothing subscribes yet).
    Keep VERSION equal to PAGE_VERSION in index.html (the CSS check workflow tests it). */
-const VERSION = '7.1.0';
+const VERSION = '7.1.1';
 const CACHE = 'p1206-cmd-v' + VERSION;
 const SHELL = [
   './', './index.html', './manifest.json', './styles.css',
