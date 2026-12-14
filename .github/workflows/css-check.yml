@@ -1,0 +1,33 @@
+name: Page checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Tailwind
+        run: npm ci --no-audit --no-fund
+      - name: styles.css matches index.html
+        run: |
+          npm run build:css
+          git diff --exit-code -- styles.css || { echo "::error::styles.css is out of date. Run npm run build:css and commit it."; exit 1; }
+      - name: Page and service worker versions match
+        run: |
+          page=$(grep -oP "const PAGE_VERSION = '\K[^']+" index.html)
+          sw=$(grep -oP "const VERSION = '\K[^']+" sw.js)
+          echo "page $page, sw $sw"
+          [ "$page" = "$sw" ] || { echo "::error::PAGE_VERSION ($page) and sw.js VERSION ($sw) differ."; exit 1; }
+      - name: No CDN scripts or styles
+        run: |
+          if grep -nE '<(script|link)[^>]+(https?:)?//' index.html; then echo "::error::index.html loads a file from another site."; exit 1; fi

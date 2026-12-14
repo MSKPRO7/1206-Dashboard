@@ -7,13 +7,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1206 Command" />
   <link rel="manifest" href="./manifest.json" />
-  <title>1206 Muttrah Square — Command Center v7.0</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <!-- v7 sign-in: Firebase Auth (compat SDK, pinned version) -->
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>1206 Muttrah Square — Command Center v7.1</title>
+  <!-- v7.1: everything below is served from this site (no CDNs). Chart.js loads only when a chart opens. -->
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./vendor/icons.js"></script>
+  <!-- v7 sign-in: Firebase Auth compat SDK 10.14.1, copied from the npm package -->
+  <script src="./vendor/firebase-app-compat.js"></script>
+  <script src="./vendor/firebase-auth-compat.js"></script>
   <style>
     :root {
       --bg: #0b1120; --surface: #111827; --surface2: #1e293b; --border: #263349;
@@ -57,7 +60,7 @@
     <div class="h-10 w-10 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center shadow-lg shadow-blue-600/30 text-sm">1206</div>
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-[11px] txt-muted">Command Center v7.0</div>
+      <div class="text-[11px] txt-muted">Command Center v7.1</div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -84,7 +87,7 @@
     <div class="px-3 lg:px-6 py-2.5 flex flex-wrap items-center gap-2">
       <div class="flex items-center gap-2 lg:hidden mr-auto">
         <div class="h-8 w-8 rounded-lg bg-blue-600 text-white font-black text-xs flex items-center justify-center">1206</div>
-        <span class="font-bold text-sm">Muttrah Sq <span class="text-[10px] text-blue-400 font-semibold">v7.0</span></span>
+        <span class="font-bold text-sm">Muttrah Sq <span class="text-[10px] text-blue-400 font-semibold">v7.1</span></span>
       </div>
 
       <!-- Date Controls -->
@@ -98,7 +101,7 @@
       <!-- Search -->
       <div class="relative flex-1 min-w-[150px] max-w-xs hidden sm:block">
         <i data-lucide="search" class="w-4 h-4 txt-muted absolute left-3 top-1/2 -translate-y-1/2"></i>
-        <input id="globalSearch" oninput="handleSearch(this.value)" placeholder="Search everything…" class="w-full pl-9 pr-3 py-2 text-xs rounded-xl card-sub outline-none focus:border-blue-500" />
+        <input id="globalSearch" oninput="handleSearchDebounced(this.value)" placeholder="Search everything…" class="w-full pl-9 pr-3 py-2 text-xs rounded-xl card-sub outline-none focus:border-blue-500" />
       </div>
 
       <!-- Right Actions -->
@@ -129,7 +132,7 @@
       <button onclick="openPartyDrawer('Lines & Visions')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-400 border border-purple-500/30">Lines & Visions</button>
       <button onclick="openPartyDrawer('Muscat Municipality')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">Muscat Municipality</button>
       <button onclick="openPartyDrawer('AHT')" class="badge-party shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">AHT Team</button>
-      <span id="lastSyncLabel" class="ml-auto text-[11px] txt-muted shrink-0 pl-3"></span>
+      <button id="lastSyncLabel" onclick="openHealth()" class="ml-auto text-[11px] txt-muted shrink-0 pl-3 hover:underline" title="System health"></button>
     </div>
   </header>
 
@@ -199,7 +202,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.0.1';
+const PAGE_VERSION = '7.1.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -214,7 +217,7 @@ if (CFG.key) { delete CFG.key; localStorage.setItem(LS_CFG, JSON.stringify(CFG))
     }
   } catch (e) {}
 })();
-let DB = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
+let DB = null; // v7.1: cached data lives in IndexedDB (loaded at boot, before sign-in finishes)
 let ME = DB && DB.me ? DB.me : null;  // {name, email, role, permissions, allowedTabs} from the server
 let FB_USER = null;
 let STATE = {
@@ -242,6 +245,103 @@ let STATE = {
   syncing: false
 };
 let CHARTS = {};
+
+/* ---------- v7.1 data cache (IndexedDB, localStorage fallback) ---------- */
+const IDB_NAME = 'p1206_cmd', IDB_STORE = 'cache', IDB_KEY = 'db_v7';
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('no IndexedDB'));
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbDo(mode, fn) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, mode), st = tx.objectStore(IDB_STORE);
+    const req = fn(st);
+    tx.oncomplete = () => { db.close(); resolve(req && req.result); };
+    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}
+async function loadCachedDb() {
+  try {
+    const old = localStorage.getItem(LS_CACHE); // move a v7.0 cache across once
+    if (old) { localStorage.removeItem(LS_CACHE); const v = JSON.parse(old); await idbDo('readwrite', st => st.put(v, IDB_KEY)); return v; }
+    return (await idbDo('readonly', st => st.get(IDB_KEY))) || null;
+  } catch (e) {
+    try { return JSON.parse(localStorage.getItem(LS_CACHE) || 'null'); } catch (e2) { return null; }
+  }
+}
+let SAVE_T = null;
+function saveCache() {
+  clearTimeout(SAVE_T);
+  SAVE_T = setTimeout(() => {
+    if (!DB) return;
+    idbDo('readwrite', st => st.put(DB, IDB_KEY)).catch(() => {
+      try { saveCache(); } catch (e) {}
+    });
+  }, 150);
+}
+function clearCache() {
+  clearTimeout(SAVE_T);
+  localStorage.removeItem(LS_CACHE);
+  idbDo('readwrite', st => st.delete(IDB_KEY)).catch(() => {});
+}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+/* ---------- v7.1 heavy tabs: the bootstrap leaves them out, each view loads what it needs ---------- */
+const VIEW_NEEDS = {
+  today: ['activities', 'manpower', 'gate'],
+  schedule: ['scheduleLookahead', 'scheduleSCurve', 'scheduleWbs'],
+  procurement: ['scheduleLookahead', 'procQuotes', 'procComply'],
+  drawer: ['activities', 'gate', 'scheduleLookahead']
+};
+const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply' };
+const TAB_LOADING = {};   // key -> promise of the getTab call in flight
+const TAB_FAILED_AT = {}; // key -> time of the last failed load (no retry for 60 s, e.g. offline)
+function missingTabs(keys) {
+  if (!DB || !Array.isArray(DB.heavy)) return [];
+  const loaded = DB.loaded || {};
+  return keys.filter(k => DB.heavy.includes(k) && loaded[k] !== DB.lastSync);
+}
+function failedRecently(k) { return TAB_FAILED_AT[k] && Date.now() - TAB_FAILED_AT[k] < 60000; }
+async function ensureTabs(keys) {
+  const miss = missingTabs(keys).filter(k => !failedRecently(k));
+  if (!miss.length || !isReady()) return false;
+  const jobs = miss.map(k => TAB_LOADING[k] || (TAB_LOADING[k] = apiCall('getTab', { key: k }).then(d => {
+    DB[k] = d[k] || [];
+    DB.loaded = DB.loaded || {};
+    DB.loaded[k] = DB.lastSync;
+  }).catch(e => { TAB_FAILED_AT[k] = Date.now(); throw e; }).finally(() => { delete TAB_LOADING[k]; })));
+  try { await Promise.all(jobs); saveCache(); return true; }
+  catch (e) { toast('Showing the saved copy. Could not load ' + miss.map(k => TAB_LABEL[k] || k).join(', ') + ': ' + e.message, true); return false; }
+}
+/* keep the old heavy rows of the cache until the view loads fresh ones */
+function mergeBootstrap(data) {
+  if (Array.isArray(data.heavy) && data.heavy.length && DB) {
+    data.loaded = {};
+    data.heavy.forEach(k => {
+      if (Array.isArray(DB[k]) && DB[k].length && !(Array.isArray(data[k]) && data[k].length)) data[k] = DB[k];
+      if (DB.loaded && DB.loaded[k] && DB.lastSync === data.lastSync) data.loaded[k] = DB.loaded[k];
+    });
+  }
+  return data;
+}
+
+/* ---------- v7.1 chart.js only when a chart is on screen ---------- */
+let CHART_P = null;
+function loadChartJs() {
+  if (window.Chart) return Promise.resolve();
+  if (!CHART_P) CHART_P = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = './vendor/chart.umd.js'; sc.onload = resolve; sc.onerror = () => { CHART_P = null; reject(new Error('chart.js failed to load')); };
+    document.head.appendChild(sc);
+  });
+  return CHART_P;
+}
 
 const TABS = [
   { id: 'myday', label: 'My Day', short: 'My Day', icon: 'list-checks' },
@@ -281,12 +381,29 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp
 const num = v => { const n = parseFloat(String(v == null ? 0 : v).replace(/,/g,'')); return isNaN(n) ? 0 : n; };
 const fmtOmr = v => num(v).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' OMR';
 const fmtNum = v => num(v).toLocaleString('en-US', { maximumFractionDigits: 1 });
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const MUSCAT_TZ = 'Asia/Muscat';
+const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: MUSCAT_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); // v7.1: Muscat date on every device
 
-function addDays(iso, d) {
-  const dt = new Date((iso || todayIso()) + 'T00:00:00');
-  dt.setDate(dt.getDate() + d);
+function addDays(iso, d) { // v7.1: UTC date math, so the day doesn't slip on devices east or west of UTC
+  const dt = new Date((iso || todayIso()) + 'T00:00:00Z');
+  dt.setUTCDate(dt.getUTCDate() + d);
   return dt.toISOString().slice(0, 10);
+}
+/* "2026-12-14 08:40" (Muscat, from the server) -> "14 Dec 2026, 08:40 Muscat" */
+function fmtStamp(s) {
+  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+  if (!m) return String(s || '');
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2] - 1];
+  return `${m[3]} ${mon} ${m[1]}` + (m[4] ? `, ${m[4]}:${m[5]} Muscat` : '');
+}
+/* v7.1: lookahead window from today's date, so it stays right between syncs.
+   Overdue, Now and Stale come from the sync (they need the programme status). */
+function lookWindow(r) {
+  const w = String(r.Window || '');
+  if (!/^(Next 30d|31-60d|61-90d|90d\+)$/.test(w) || !/^\d{4}-\d{2}-\d{2}/.test(String(r.Start || ''))) return w;
+  const d = daysBetween(todayIso(), String(r.Start).slice(0, 10));
+  if (d < 0) return 'Now';
+  return d <= 30 ? 'Next 30d' : (d <= 60 ? '31-60d' : (d <= 90 ? '61-90d' : '90d+'));
 }
 
 function daysBetween(aIso, bIso) {
@@ -340,6 +457,7 @@ function badgeClass(st) {
 /* v7: every call is a POST {apiVersion: 7, action, idToken, payload}. The server checks
    the Google sign-in and the Users tab, and sends each role only what it may see. */
 const GET_TO_V7 = { bootstrap: 'getBootstrap', dayLog: 'getDayLog', ping: 'ping' };
+const BOOT_PARAMS = { lite: true }; // v7.1: heavy tabs load per view (an older backend ignores this and sends all)
 function isReady() { return !!(CFG.url && FB_USER); }
 function can(perm) { return !!(ME && (ME.permissions || []).includes(perm)); }
 
@@ -357,7 +475,7 @@ async function apiCall(action, payload, forceRefresh) {
   if (data.apiVersion && data.apiVersion > PAGE_API_VERSION) document.getElementById('reloadBanner').classList.remove('hidden');
   if (data.code === 401 && !forceRefresh) return apiCall(action, payload, true);
   if (data.code === 401) { showSignIn('Your session ended. Please sign in again.'); }
-  if (data.code === 403 && /Access denied/i.test(data.error || '')) { DB = null; localStorage.removeItem(LS_CACHE); showSignIn(data.error, true); }
+  if (data.code === 403 && /Access denied/i.test(data.error || '')) { DB = null; clearCache(); showSignIn(data.error, true); }
   if (!data.ok) throw new Error(data.error || 'API error');
   if (data.me) { ME = data.me; applyRoleUi(); }
   return data;
@@ -370,9 +488,9 @@ async function loadBootstrap(silent) {
   if (!isReady()) { if (!CFG.url) renderDisconnected(); return; }
   setSyncing(true);
   try {
-    const data = await apiGet('bootstrap');
+    const data = mergeBootstrap(await apiGet('bootstrap', BOOT_PARAMS));
     DB = data;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    saveCache();
     if (!STATE.date || !(DB.daily || []).some(d => d.Date === STATE.date)) {
       const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
       const dates = (DB.daily || []).map(d => d.Date).filter(Boolean).sort();
@@ -391,15 +509,15 @@ async function loadBootstrap(silent) {
   }
 }
 
-async function triggerLiveSync() {
+async function triggerLiveSync(force) {
   if (!isReady()) return CFG.url ? showSignIn() : openSetupModal();
   if (ME && !can('RUN_SYNC')) return toast('The hourly sync keeps this page up to date. Full sync is for CM and Planning.', true);
   setSyncing(true);
-  toast('Running full sync (Site, Gate, Logs, Procurement, Weekly .xlsx + Audit)…');
+  toast(force ? 'Reading every source file (full sync)…' : 'Syncing changed source files…');
   try {
-    const data = await apiPost('triggerSync', {});
+    const data = mergeBootstrap(await apiPost('triggerSync', { lite: true, force: !!force }));
     DB = data;
-    localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    saveCache();
     updateHeaderStatus();
     render();
     toast('Full sync & audit complete!');
@@ -420,7 +538,7 @@ function updateHeaderStatus(errText) {
   const b = document.getElementById('connBadge');
   const l = document.getElementById('lastSyncLabel');
   if (errText) { if (b) b.textContent = errText; if (l) l.textContent = errText; return; }
-  const stamp = (DB && DB.lastSync) ? `Synced ${DB.lastSync}` : 'Connected';
+  const stamp = (DB && DB.lastSync) ? `Last Updated: ${fmtStamp(DB.lastSync)}` : 'Connected';
   if (b) b.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1"></span>Live v${esc((DB && DB.version) || PAGE_VERSION)}`;
   if (l) l.textContent = stamp;
 }
@@ -493,6 +611,8 @@ function jumpLatest() {
   setDate(rich.length ? rich[rich.length - 1] : DB.daily[DB.daily.length - 1].Date);
 }
 function handleSearch(val) { STATE.search = val.trim().toLowerCase(); render(); }
+let SEARCH_T = null;
+function handleSearchDebounced(val) { clearTimeout(SEARCH_T); SEARCH_T = setTimeout(() => handleSearch(val), 200); } // v7.1: 200 ms
 function toggleTheme() {
   const isSun = document.documentElement.classList.toggle('sunlight');
   localStorage.setItem(LS_THEME, isSun ? 'sunlight' : 'dark');
@@ -507,15 +627,21 @@ function render() {
   renderNav();
   if (!DB) { renderDisconnected(); lucide.createIcons(); return; }
   const root = document.getElementById('appMain');
+  const need = missingTabs(VIEW_NEEDS[STATE.tab] || []).filter(k => !failedRecently(k));
+  if (need.length && isReady()) {
+    const tab = STATE.tab;
+    ensureTabs(need).then(ok => { if (ok && STATE.tab === tab) render(); });
+  }
   if (STATE.tab === 'myday') root.innerHTML = viewMyDay();
   else if (STATE.tab === 'today') root.innerHTML = viewToday();
-  else if (STATE.tab === 'schedule') { root.innerHTML = viewSchedule(); setTimeout(mountSCurveChart, 30); }
+  else if (STATE.tab === 'schedule') { root.innerHTML = viewSchedule(); loadChartJs().then(() => setTimeout(mountSCurveChart, 30)).catch(e => toast(e.message, true)); }
   else if (STATE.tab === 'procurement') root.innerHTML = viewProcurement();
   else if (STATE.tab === 'engineering') root.innerHTML = viewEngineering();
   else if (STATE.tab === 'activities') root.innerHTML = viewActivities();
   else if (STATE.tab === 'followups') root.innerHTML = viewFollowups();
   else if (STATE.tab === 'meetings') root.innerHTML = viewMeetings();
-  else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); setTimeout(mountAnalyticsCharts, 30); }
+  if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
+  else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
   lucide.createIcons();
 }
 
@@ -523,7 +649,7 @@ function renderDisconnected(err) {
   document.getElementById('appMain').innerHTML = `
     <div class="max-w-lg mx-auto mt-10 card p-6 text-center space-y-4">
       <div class="h-14 w-14 mx-auto rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center"><i data-lucide="plug" class="w-7 h-7"></i></div>
-      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v7.0</h1>
+      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v7.1</h1>
       <p class="text-sm txt-muted">Enter the Web App URL once (the Construction Manager can send you a link that fills it in). Then sign in with Google.</p>
       ${err ? `<div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs">${esc(err)}</div>` : ''}
       <button onclick="openSetupModal()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Configure Backend API</button>
@@ -796,7 +922,7 @@ function viewSchedule() {
 
   // Lookahead filtering
   const lookFiltered = look.filter(r =>
-    (STATE.lookWin === 'All' || r.Window === STATE.lookWin) &&
+    (STATE.lookWin === 'All' || lookWindow(r) === STATE.lookWin) &&
     (STATE.lookCat === 'All' || r.Category === STATE.lookCat) &&
     (!STATE.search || JSON.stringify(r).toLowerCase().includes(STATE.search))
   );
@@ -933,7 +1059,7 @@ function viewSchedule() {
           <p class="text-[11px] txt-muted">Live from Impacted EOT2 & Masirah MSQ-M1 — highlights overdue milestones, upcoming gates & critical float</p>
         </div>
         <div class="flex flex-wrap gap-1.5">
-          ${['All','Overdue','Next 30d','31-60d','61-90d'].map(w => `<button onclick="STATE.lookWin='${w}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.lookWin===w?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${w}</button>`).join('')}
+          ${['All','Overdue','Now','Next 30d','31-60d','61-90d','Stale'].map(w => `<button onclick="STATE.lookWin='${w}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.lookWin===w?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${w}</button>`).join('')}
           <select onchange="STATE.lookCat=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
             ${['All','Construction','Procurement','Engineering','Subcon Marine'].map(c => `<option value="${c}" ${STATE.lookCat===c?'selected':''}>${c}</option>`).join('')}
           </select>
@@ -947,7 +1073,7 @@ function viewSchedule() {
           </tr></thead>
           <tbody class="divide-y bdr">
             ${lookFiltered.slice(0, 150).map(r => `<tr>
-              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(r.Window)}">${esc(r.Window)}</span></td>
+              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(lookWindow(r))}">${esc(lookWindow(r))}</span></td>
               <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold text-[10px]">${esc(r.Category)}</span></td>
               <td class="py-2 pr-3"><div class="font-semibold">${esc(r.Name)}</div><div class="text-[10px] font-mono txt-muted">${esc(r.ActivityID)} · ${esc(r.Source)}</div></td>
               <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(r.Start || '—')}</td>
@@ -1000,7 +1126,7 @@ function mountSCurveChart() {
 ============================================================================ */
 function viewProcurement() {
   const all = DB.procurement || [];
-  const lookProc = (DB.scheduleLookahead || []).filter(r => r.Category === 'Procurement' && ['Overdue','Next 30d','31-60d'].includes(r.Window));
+  const lookProc = (DB.scheduleLookahead || []).filter(r => r.Category === 'Procurement' && ['Overdue','Now','Next 30d','31-60d'].includes(lookWindow(r)));
 
   const cntPending = all.filter(p => p.ActionBucket === 'Pending with Procurement').length;
   const cntMas = all.filter(p => p.ActionBucket === 'MAS-Blocking MR').length;
@@ -1061,7 +1187,7 @@ function viewProcurement() {
             <div class="text-[10px] txt-muted font-mono">${esc(p.ActivityID)} · ${esc(p.Start)} → ${esc(p.Finish)}</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(p.Window)}">${esc(p.Window)}</span>
+            <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(lookWindow(p))}">${esc(lookWindow(p))}</span>
             <button onclick="raiseProcFollowup(${JSON.stringify(p.Name).replace(/"/g,'&quot;')}, ${JSON.stringify(p.ActivityID).replace(/"/g,'&quot;')})" class="px-2 py-1 rounded-lg bg-blue-600/20 text-blue-400 text-[10px] font-bold hover:bg-blue-600/30">+ Chase</button>
           </div>
         </div>`).join('')}
@@ -1732,10 +1858,30 @@ function mountAnalyticsCharts() {
 /* ============================================================================
    PARTY 360 ACCOUNTABILITY DRAWER (Enhanced with Lookahead & Procurement)
 ============================================================================ */
-function openPartyDrawer(party) {
+/* v7.1: a party matches on its own name in the row's text fields, not on any substring of the row
+   (file names and links are left out), so "AHT" no longer matches every row. */
+const PARTY_RE = {
+  'Masirah': /\bmasirah?\b/i,
+  'Geo Building': /\bgeo[\s-]*build(ing)?\b/i,
+  'Lines & Visions': /\blines\s*(&|and)\s*visions?\b|\bL&V\b/i,
+  'Muscat Municipality': /\bmuscat\s+municipality\b|\bMM\b|\bclient\b|\bemployer\b/i,
+  'AHT': /\bAHT\b|\bal[\s-]*hajiry\b/i
+};
+const PARTY_SKIP_FIELDS = /^(DriveLink|SourceFile|SourceLog|Link|Links|Url|URL|Evidence)$/;
+function partyText(obj) { return Object.keys(obj || {}).filter(k => !PARTY_SKIP_FIELDS.test(k)).map(k => String(obj[k] == null ? '' : obj[k])).join(' | ').replace(/https?:\/\/\S+/g, ' '); }
+function openPartyDrawer(party, skipLoad) {
   if (!DB) return;
+  if (!skipLoad && missingTabs(VIEW_NEEDS.drawer).some(k => !failedRecently(k)) && isReady()) {
+    document.getElementById('drawerTitle').textContent = party;
+    document.getElementById('drawerBody').innerHTML = '<div class="text-xs txt-muted">Loading Work Record, Gate Pass and Lookahead…</div>';
+    document.getElementById('drawerBackdrop').classList.remove('hidden');
+    document.getElementById('partyDrawer').classList.add('drawer-enter');
+    ensureTabs(VIEW_NEEDS.drawer).then(() => { if (document.getElementById('partyDrawer').classList.contains('drawer-enter')) openPartyDrawer(party, true); });
+    return;
+  }
+  const re = PARTY_RE[party] || new RegExp('\\b' + party.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
   const kw = party.toLowerCase().split(' ')[0];
-  const match = obj => JSON.stringify(obj).toLowerCase().includes(kw);
+  const match = obj => re.test(partyText(obj));
   const items = (DB.items || []).filter(i => i.Status === 'Open' && match(i));
   const confs = (DB.conflicts || []).filter(c => c.Status !== 'Settled' && match(c));
   const gates = (DB.gate || []).filter(g => g.Date === STATE.date && match(g));
@@ -1763,7 +1909,7 @@ function openPartyDrawer(party) {
       <h3 class="text-xs font-bold uppercase txt-muted">Upcoming / Critical Schedule (${look.length})</h3>
       ${look.slice(0, 8).map(l => `<div class="card-sub p-2.5 text-xs flex justify-between gap-2">
         <div><div class="font-semibold">${esc(l.Name)}</div><div class="text-[10px] txt-muted">${esc(l.Start)} → ${esc(l.Finish)} ${l.TotalFloat!==''?'· Float '+esc(l.TotalFloat)+'d':''}</div></div>
-        <span class="self-start px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(l.Window)}">${esc(l.Window)}</span>
+        <span class="self-start px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(lookWindow(l))}">${esc(lookWindow(l))}</span>
       </div>`).join('')}
     </div>` : ''}
 
@@ -1806,57 +1952,57 @@ async function toggleItemDone(id, isDone) {
   if (evidence) { row.Evidence = evidence; row.EvidenceDate = todayIso(); }
   row.DoneDate = isDone ? todayIso() : '';
   if (note) row.DoneNote = note;
-  localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+  saveCache();
   render();
   toast(isDone ? `${id} marked Done — syncing…` : `${id} reopened — syncing…`);
   try {
     const payload = { id, status: row.Status, actionLabel: isDone ? 'Done' : 'Reopened' };
     if (evidence) { payload.evidence = evidence; payload.evidenceDate = todayIso(); }
     const res = await apiPost('updateItem', payload);
-    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.items = res.items; saveCache(); render();
   } catch (e) { toast('Sync failed: ' + e.message, true); loadBootstrap(true); }
 }
 
 async function snoozeItem(id, days) {
   const until = addDays(todayIso(), days);
   const row = (DB.items || []).find(x => x.ID === id);
-  if (row) { row.SnoozeUntil = until; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  if (row) { row.SnoozeUntil = until; saveCache(); render(); }
   toast(`${id} snoozed to ${until}`);
   try {
     const res = await apiPost('updateItem', { id, snoozeUntil: until, actionLabel: `Snoozed +${days}d` });
-    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB));
+    DB.items = res.items; saveCache();
   } catch (e) { toast('Snooze sync failed: ' + e.message, true); }
 }
 
 async function setConflictStatus(id, settled) {
   const note = settled ? (prompt('Resolution note (optional):') || 'Settled via dashboard') : '';
   const row = (DB.conflicts || []).find(x => x.ID === id);
-  if (row) { row.Status = settled ? 'Settled' : 'Open'; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  if (row) { row.Status = settled ? 'Settled' : 'Open'; saveCache(); render(); }
   toast(settled ? `${id} marked Settled` : `${id} reopened`);
   try {
     const res = await apiPost('setConflict', { id, settled, note });
-    DB.conflicts = res.conflicts; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.conflicts = res.conflicts; saveCache(); render();
   } catch (e) { toast('Conflict sync failed: ' + e.message, true); }
 }
 
 async function setActivityStatus(id, status) {
   const row = (DB.activitiesMaster || []).find(x => x.ID === id);
-  if (row) { row.Status = status; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  if (row) { row.Status = status; saveCache(); render(); }
   toast(`${id} → ${status}`);
   try {
     const res = await apiPost('saveActivity', { id, status, showDaily: status === 'Active' ? 'TRUE' : 'FALSE' });
-    DB.activitiesMaster = res.activitiesMaster; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.activitiesMaster = res.activitiesMaster; saveCache(); render();
   } catch (e) { toast('Activity update failed: ' + e.message, true); }
 }
 
 async function promoteInboxItem(id) {
   const item = (DB.inbox || []).find(x => x.ID === id);
   if (!item) return;
-  item.Promoted = 'TRUE'; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+  item.Promoted = 'TRUE'; saveCache(); render();
   toast('Promoting to Follow-ups…');
   try {
     const res = await apiPost('promoteInbox', { id: item.ID, party: item.Party, source: item.Source, summary: item.Summary });
-    DB.items = res.items; DB.inbox = res.inbox; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.items = res.items; DB.inbox = res.inbox; saveCache(); render();
     toast(`Created Follow-up ${res.itemId}`);
   } catch (e) { toast('Promote failed: ' + e.message, true); }
 }
@@ -1864,11 +2010,11 @@ async function promoteInboxItem(id) {
 async function dismissInboxItem(id) {
   const item = (DB.inbox || []).find(x => x.ID === id);
   if (!item) return;
-  item.Promoted = 'DISMISSED'; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+  item.Promoted = 'DISMISSED'; saveCache(); render();
   toast('Dismissed from inbox');
   try {
     const res = await apiPost('dismissInbox', { id });
-    DB.inbox = res.inbox; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.inbox = res.inbox; saveCache(); render();
   } catch (e) { toast('Dismiss failed: ' + e.message, true); }
 }
 
@@ -1876,17 +2022,17 @@ async function convertMeetingAction(meetingId, text) {
   toast('Creating Follow-up…');
   try {
     const res = await apiPost('convertActionToItem', { meetingId, item: text, owner: 'Mahmood' });
-    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.items = res.items; saveCache(); render();
     toast(`Added ${res.id} to Follow-ups!`);
   } catch (e) { toast(e.message, true); }
 }
 
 async function toggleMeetingDone(id, status) {
   const m = (DB.meetings || []).find(x => x.ID === id);
-  if (m) { m.Status = status; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render(); }
+  if (m) { m.Status = status; saveCache(); render(); }
   try {
     const res = await apiPost('saveMeeting', { id, status });
-    DB.meetings = res.meetings; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.meetings = res.meetings; saveCache(); render();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1905,12 +2051,33 @@ function closeModal() {
   r.classList.add('hidden'); r.classList.remove('flex');
 }
 
+/* v7.1: System_Health (written by every sync). Feed and sign-in rows reach the CM only. */
+function healthBlock() {
+  const rows = (DB && DB.health) || [];
+  if (!rows.length) return '<div class="text-xs txt-muted">No health rows yet. They appear after the first sync on v7.1.</div>';
+  const tone = st => /^(OK|Read)$/i.test(st) ? 'text-emerald-400' : (/unchanged|not run|not tracked|none|skipped/i.test(st) ? 'txt-muted' : 'text-amber-400');
+  return `<div class="space-y-1.5">${rows.map(r => `<div class="card-sub p-2.5 text-xs">
+      <div class="flex justify-between gap-2"><span class="font-semibold">${esc(r.Component)}</span><span class="font-bold ${tone(String(r.Status || ''))}">${esc(r.Status)}</span></div>
+      <div class="text-[10px] txt-muted">${r.LastChange ? 'Source changed ' + esc(fmtStamp(r.LastChange)) + ' · ' : ''}${r.Rows !== '' && r.Rows != null ? esc(r.Rows) + ' · ' : ''}${esc(r.Detail || '')}</div>
+    </div>`).join('')}</div>`;
+}
+function openHealth() {
+  if (!DB) return;
+  openModal('System health', `
+    <p class="text-xs txt-muted">Last Updated: <b>${esc(fmtStamp(DB.lastSync) || '—')}</b>. Each sync reads only the source files that changed; the first sync of the day reads all of them.</p>
+    ${healthBlock()}
+    ${can('RUN_SYNC') ? `<button onclick="closeModal();triggerLiveSync(true)" class="w-full py-2.5 rounded-xl card-sub text-xs font-semibold hover:border-blue-500">Force full sync (read every file)</button>` : ''}
+  `);
+}
+
 function openSetupModal() {
   openModal('Connect 1206 Backend API', `
     <p class="text-xs txt-muted">Paste the Google Apps Script Web App URL. v7 needs no PIN: you sign in with Google next.</p>
     <div><label class="text-xs font-semibold">Web App URL</label>
       <input id="cfgUrl" value="${esc(CFG.url)}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" /></div>
     <button onclick="saveSetup()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Save & Continue</button>
+    ${DB ? `<button onclick="closeModal();openHealth()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">System health</button>` : ''}
+    <p class="text-[10px] txt-muted text-center">Page v${PAGE_VERSION}</p>
   `);
 }
 
@@ -1995,7 +2162,7 @@ async function submitQuickFollowup() {
   closeModal(); toast('Saving follow-up…');
   try {
     const res = await apiPost('addItem', payload);
-    DB.items = res.items; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.items = res.items; saveCache(); render();
     toast(`Saved ${res.id}`);
   } catch (e) { toast(e.message, true); }
 }
@@ -2011,7 +2178,7 @@ async function submitQuickMeeting() {
   closeModal(); toast('Saving meeting…');
   try {
     const res = await apiPost('saveMeeting', payload);
-    DB.meetings = res.meetings; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.meetings = res.meetings; saveCache(); render();
     toast('Meeting added');
   } catch (e) { toast(e.message, true); }
 }
@@ -2027,7 +2194,7 @@ async function submitQuickActivity() {
   closeModal(); toast('Adding activity…');
   try {
     const res = await apiPost('saveActivity', payload);
-    DB.activitiesMaster = res.activitiesMaster; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.activitiesMaster = res.activitiesMaster; saveCache(); render();
     toast('Activity added');
   } catch (e) { toast(e.message, true); }
 }
@@ -2040,7 +2207,7 @@ async function submitEditActivity(id) {
   closeModal(); toast('Updating activity…');
   try {
     const res = await apiPost('saveActivity', payload);
-    DB.activitiesMaster = res.activitiesMaster; localStorage.setItem(LS_CACHE, JSON.stringify(DB)); render();
+    DB.activitiesMaster = res.activitiesMaster; saveCache(); render();
     toast('Activity updated');
   } catch (e) { toast(e.message, true); }
 }
@@ -2095,7 +2262,7 @@ function inboxBody(x) {
 /* ============================================================================
    v5.5 MY DAY — To Do history from Day_Log (no To Do done button here)
 ============================================================================ */
-const localIso = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+const localIso = () => todayIso(); // v7.1: Muscat date
 const serverToday = () => (DB && DB.today) || localIso();
 const LIST_ORDER = ['Tasks', 'Follow up', 'Site Team', 'Meetings', 'Notes'];
 const DAY_CACHE = {};
@@ -2277,7 +2444,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) ping
    BOOT
 ============================================================================ */
 if (localStorage.getItem(LS_THEME) === 'sunlight') document.documentElement.classList.add('sunlight');
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // v7.1: the page opens from the cache; when a new version is installed, offer a reload
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) document.getElementById('reloadBanner').classList.remove('hidden'); });
+}
 
 /* ============================================================================
    v7 SIGN-IN (Firebase Google provider). The session is kept on this device
@@ -2349,7 +2521,7 @@ async function signInV7() {
 
 async function signOutV7() {
   DB = null; ME = null;
-  localStorage.removeItem(LS_CACHE);
+  clearCache();
   Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]);
   try { if (AUTH) await AUTH.signOut(); } catch (e) {}
   document.getElementById('appMain').innerHTML = '';
@@ -2366,9 +2538,9 @@ async function startAuthV7() {
     AUTH.getRedirectResult().catch(err => showSignIn(isKeyError(err) ? keyErrorText() : err.message));
     AUTH.onAuthStateChanged(user => {
       FB_USER = user;
-      if (!user) { DB = null; ME = null; localStorage.removeItem(LS_CACHE); Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]); applyRoleUi(); showSignIn(); return; }
+      if (!user) { DB = null; ME = null; clearCache(); Object.keys(DAY_CACHE).forEach(k => delete DAY_CACHE[k]); applyRoleUi(); showSignIn(); return; }
       if (DB && DB.me && String(DB.me.email || '').toLowerCase() !== String(user.email || '').toLowerCase()) {
-        DB = null; ME = null; localStorage.removeItem(LS_CACHE);
+        DB = null; ME = null; clearCache();
       }
       hideSignIn();
       applyRoleUi();
@@ -2381,13 +2553,17 @@ async function startAuthV7() {
   }
 }
 
-if (DB) {
-  const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
-  STATE.date = rich.length ? rich[rich.length - 1] : ((DB.daily || []).slice(-1)[0]?.Date || todayIso());
-  document.getElementById('datePicker').value = STATE.date;
-}
-renderNav();
-startAuthV7();
+(async function boot() {
+  const cached = await loadCachedDb();
+  if (cached && !DB) { DB = cached; ME = DB.me || null; }
+  if (DB) {
+    const rich = (DB.daily || []).filter(d => num(d.TotalPresent) > 0 || num(d.Activities) > 0).map(d => d.Date).sort();
+    STATE.date = rich.length ? rich[rich.length - 1] : ((DB.daily || []).slice(-1)[0]?.Date || todayIso());
+    document.getElementById('datePicker').value = STATE.date;
+  }
+  renderNav();
+  startAuthV7();
+})();
 </script>
 </body>
 </html>
