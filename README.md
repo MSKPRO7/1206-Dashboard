@@ -1,12 +1,14 @@
-# 1206 Muttrah Square — Site Command Center (PWA)
+# 1206 Muttrah Square — Site Command Center (PWA) v7.0
 
-Zero-secret GitHub Pages frontend wired to the `1206 Site Dashboard` Google Sheet via Apps Script JSON API (`Code_v4_API.gs`).
+GitHub Pages frontend for the `1206 Site Dashboard` Google Sheet, served by the Apps Script web app in the private GoogleScript repo.
 
 ## Security
-- Zero project data, sheet IDs, or keys are stored in this repository.
-- On first launch, enter your Apps Script Web App URL and your `DASHBOARD_KEY` PIN (saved locally in browser `localStorage`).
+- No project data, sheet IDs, deployment IDs or keys are stored in this repository.
+- v7 sign-in: each person signs in with Google (Firebase Auth). The server checks the sign-in and the Users tab, and sends each role only the tabs and data it may see.
+- The Firebase web settings are read from the backend (`?action=config`, served from Script Properties), never committed here.
+- The old PIN is no longer used by this page.
 
-## iPad Setup
-1. Open the GitHub Pages URL in Safari.
-2. Connect your Web App URL + PIN once.
-3. Tap **Share → Add to Home Screen** for a full-screen native app with offline caching.
+## First launch (iPad / iPhone)
+1. Open the link the Construction Manager sends (it fills in the backend URL), or open the GitHub Pages URL and paste the Web App URL under **API Setup**.
+2. Tap **Sign in with Google** and pick the account listed in the Users tab.
+3. Tap **Share → Add to Home Screen**. Open the Home Screen app once while online and sign in again there (iOS keeps its storage apart from Safari).
