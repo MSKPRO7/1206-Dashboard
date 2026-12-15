@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "1206 Muttrah Square Command Center",
-  "short_name": "1206 Command",
+  "name": "1206 - Dashboard",
+  "short_name": "1206 - Dashboard",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
