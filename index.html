@@ -206,7 +206,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.3.1'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.4.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -300,13 +300,13 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 /* ---------- v7.1 heavy tabs: the bootstrap leaves them out, each view loads what it needs ---------- */
 const VIEW_NEEDS = {
   today: ['activities', 'manpower', 'gate'],
-  schedule: ['scheduleLookahead', 'scheduleSCurve', 'scheduleWbs'],
+  schedule: ['scheduleLookahead', 'scheduleSCurve', 'scheduleWbs', 'baseline'],
   procurement: ['scheduleLookahead', 'procQuotes', 'procComply'],
   engineering: ['deliverableTracker', 'trackerCurves'],
   records: ['letterLog', 'pettyCash', 'registerIndex'],
   drawer: ['activities', 'gate', 'scheduleLookahead']
 };
-const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply', deliverableTracker: 'Deliverables', trackerCurves: 'Submittal curves', letterLog: 'Letter Log', pettyCash: 'Petty Cash', registerIndex: 'Registers' };
+const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply', deliverableTracker: 'Deliverables', trackerCurves: 'Submittal curves', letterLog: 'Letter Log', pettyCash: 'Petty Cash', registerIndex: 'Registers', baseline: 'Baseline Rev.2' };
 const TAB_LOADING = {};   // key -> promise of the getTab call in flight
 const TAB_FAILED_AT = {}; // key -> time of the last failed load (no retry for 60 s, e.g. offline)
 function missingTabs(keys) {
@@ -319,7 +319,12 @@ async function ensureTabs(keys) {
   const miss = missingTabs(keys).filter(k => !failedRecently(k));
   if (!miss.length || !isReady()) return false;
   const jobs = miss.map(k => TAB_LOADING[k] || (TAB_LOADING[k] = apiCall('getTab', { key: k }).then(d => {
-    DB[k] = d[k] || [];
+    // v7.4: the baseline comes as {h, r, meta}; keep it as rows like the other tabs
+    if (k === 'baseline' && d.baseline && Array.isArray(d.baseline.h)) {
+      const h = d.baseline.h;
+      DB.baseline = (d.baseline.r || []).map(r => { const o = {}; h.forEach((c, i) => { o[c] = r[i]; }); return o; });
+      DB.baselineMeta = d.baseline.meta || {};
+    } else DB[k] = d[k] || [];
     DB.loaded = DB.loaded || {};
     DB.loaded[k] = DB.lastSync;
   }).catch(e => { TAB_FAILED_AT[k] = Date.now(); throw e; }).finally(() => { delete TAB_LOADING[k]; })));
@@ -334,6 +339,10 @@ function mergeBootstrap(data) {
       if (Array.isArray(DB[k]) && DB[k].length && !(Array.isArray(data[k]) && data[k].length)) data[k] = DB[k];
       if (DB.loaded && DB.loaded[k] && DB.lastSync === data.lastSync) data.loaded[k] = DB.loaded[k];
     });
+  }
+  if (DB) { // v7.4: keep the baseline notes and this user's workspace until they reload
+    if (DB.baselineMeta && !data.baselineMeta) data.baselineMeta = DB.baselineMeta;
+    if (DB.workspace && !data.workspace) data.workspace = DB.workspace;
   }
   return data;
 }
@@ -910,7 +919,130 @@ function viewToday() {
 /* ============================================================================
    VIEW 2: SCHEDULE, FORECASTING & COMMERCIAL/EVM (PMP CONTROL TOWER)
 ============================================================================ */
+/* ============================================================================
+   v7.4 (P4.4): Rev.2 baseline view on the Schedule tab
+============================================================================ */
+const BL_WINDOWS = ['Next 2 weeks', '2-4 weeks', 'Start date passed (Rev.2)', 'Later', 'All'];
+function blFlagClass_(f) { return f === 'Critical' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : f === 'Near-critical' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'card-sub txt-muted'; }
+function blReadyClass_(r) { return r === 'Ready' ? 'text-emerald-400' : r === 'Not ready' ? 'text-rose-400' : r === 'Check' ? 'text-amber-400' : 'txt-muted'; }
+function viewBaseline_() {
+  const all = DB.baseline || [];
+  const meta = DB.baselineMeta || {};
+  if (!all.length) return `<div class="card p-6 text-center text-xs txt-muted">The Rev.2 baseline is not built yet. It arrives with the first sync after setup 7.4-a.</div>`;
+  const win = STATE.blWin || 'Next 2 weeks', disc = STATE.blDisc || 'All', flag = STATE.blFlag || 'All', ready = STATE.blReady || 'All';
+  const discs = ['All', ...[...new Set(all.map(a => a.Discipline).filter(Boolean))].sort()];
+  const q = STATE.search || '';
+  const list = all.filter(a => (win === 'All' || a.StartWindow === win) && (disc === 'All' || a.Discipline === disc) &&
+    (flag === 'All' || a.FloatFlag === flag) && (ready === 'All' || a.Readiness === ready) &&
+    (!q || (a.ActID + ' ' + a.Name + ' ' + a.Area + ' ' + a.Zone + ' ' + a.Crew).toLowerCase().includes(q)));
+  const cnt = f => all.filter(f).length;
+  const soon = a => a.StartWindow === 'Next 2 weeks' || a.StartWindow === '2-4 weeks';
+  const lim = STATE.blLimit || 60;
+  const hasUpdate = all.some(a => a.FC_Start);
+  return `
+    <div class="card p-4 space-y-3">
+      <div>
+        <h2 class="font-extrabold text-base">Baseline Rev.2 (${all.length} activities)</h2>
+        <p class="text-xs txt-muted">${hasUpdate ? 'Forecast dates from the latest P6 update.' : 'Rev.2 has no progress, so dates are Rev.2 plan dates until Planning adds an update file.'} Critical = float 0 days or less, near-critical = up to 14 days.</p>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        ${[['Critical', cnt(a => a.FloatFlag === 'Critical'), 'text-rose-400'], ['Near-critical', cnt(a => a.FloatFlag === 'Near-critical'), 'text-amber-400'],
+           ['Not ready, next 4 weeks', cnt(a => soon(a) && a.Readiness === 'Not ready'), 'text-rose-400'], ['Rev.2 start passed', cnt(a => a.StartWindow === 'Start date passed (Rev.2)'), 'txt-muted']]
+          .map(t => `<div class="card-sub p-3"><div class="text-[11px] txt-muted font-semibold">${t[0]}</div><div class="text-xl font-extrabold ${t[2]}">${t[1]}</div></div>`).join('')}
+      </div>
+      ${chipRow_(BL_WINDOWS.map(w => [w, w === 'Start date passed (Rev.2)' ? 'Start passed' : w]), win, 'STATE.blWin')}
+      <div class="flex flex-wrap gap-2">
+        <select onchange="STATE.blDisc=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${discs.map(d => `<option value="${esc(d)}" ${disc === d ? 'selected' : ''}>Discipline: ${esc(d)}</option>`).join('')}</select>
+        <select onchange="STATE.blFlag=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${['All', 'Critical', 'Near-critical'].map(d => `<option value="${d}" ${flag === d ? 'selected' : ''}>Float: ${d}</option>`).join('')}</select>
+        <select onchange="STATE.blReady=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${['All', 'Not ready', 'Check', 'Ready', 'No hold points'].map(d => `<option value="${d}" ${ready === d ? 'selected' : ''}>Hold points: ${d}</option>`).join('')}</select>
+      </div>
+      <p class="text-[11px] txt-muted">${list.length} shown${meta.builtDay ? ' · built ' + esc(meta.builtDay) : ''}</p>
+      ${list.length ? `<div class="grid md:grid-cols-2 gap-2">${list.slice(0, lim).map(a => `<button onclick="openBaselineActivity('${esc(a.ActID)}')" class="card-sub p-3 space-y-1 text-left w-full">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(a.ActID)}</div><div class="text-xs font-semibold line-clamp-2">${esc(a.Name)}</div></div>
+          ${a.FloatFlag ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(a.FloatFlag)}">${esc(a.FloatFlag)}</span>` : ''}
+        </div>
+        <div class="text-[11px]"><b>${esc(a.FC_Start || a.BL_Start)}</b> to <b>${esc(a.FC_Finish || a.BL_Finish)}</b> · ${num(a.BL_Days)}d · float ${esc(a.TotalFloatDays)}d</div>
+        <div class="text-[11px] txt-muted">${esc([a.Discipline, a.Zone, a.Area].filter(Boolean).join(' · '))}</div>
+        <div class="text-[11px]"><span class="font-bold ${blReadyClass_(a.Readiness)}">${esc(a.Readiness)}</span>${a.Crew ? ' · ' + esc(a.Crew) : ''}</div>
+      </button>`).join('')}</div>
+      ${list.length > lim ? `<button onclick="STATE.blLimit=${lim + 60};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${list.length - lim} left)</button>` : ''}`
+      : `<div class="p-6 text-center text-xs txt-muted card-sub">No activities match these filters.</div>`}
+    </div>`;
+}
+async function openBaselineActivity(id) {
+  openModal(id, `<div class="text-xs txt-muted">Loading…</div>`);
+  try {
+    const d = await apiCall('getBaselineActivity', { id });
+    const a = d.activity || {};
+    const row = (k, v) => v ? `<div class="card-sub p-2.5"><div class="text-[10px] txt-muted font-semibold">${esc(k)}</div><div class="text-xs break-words">${esc(v)}</div></div>` : '';
+    const pre = ['SD', 'MS', 'MAS', 'PQ', 'Permit', 'MEP'].map(k => a['Prereq_' + k] ? `<div class="text-[11px]"><b>${k}:</b> ${esc(a['Prereq_' + k])}</div>` : '').join('');
+    document.getElementById('modalBody').innerHTML = `<div class="space-y-2">
+      <div class="text-sm font-bold">${esc(a.Name)}</div>
+      <div class="flex flex-wrap gap-1.5">${a.FloatFlag ? `<span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(a.FloatFlag)}">${esc(a.FloatFlag)}</span>` : ''}<span class="px-2 py-0.5 rounded-full card-sub text-[10px] font-bold ${blReadyClass_(a.Readiness)}">${esc(a.Readiness)}</span><span class="px-2 py-0.5 rounded-full card-sub text-[10px] txt-muted">${esc(a.StartWindow)}</span></div>
+      <div class="grid grid-cols-2 gap-2">
+        ${row('Rev.2 start', a.BL_Start)}${row('Rev.2 finish', a.BL_Finish)}${row('Forecast start', a.FC_Start)}${row('Forecast finish', a.FC_Finish)}
+        ${row('Duration (days)', a.BL_Days)}${row('Total float (days)', a.TotalFloatDays)}${row('Discipline', a.Discipline)}${row('Zone', a.Zone)}
+      </div>
+      ${row('WBS', a.WBS)}${row('Crew', a.Crew)}${row('Equipment', a.Equipment)}
+      ${pre ? `<div class="card-sub p-2.5 space-y-1"><div class="text-[10px] txt-muted font-semibold">Hold points</div>${pre}</div>` : ''}
+      ${row('Readiness note', a.ReadyNote)}${row('Linked deliverables', a.LinkedDeliverables)}
+      ${row('Predecessors', a.Predecessors)}${row('Successors', a.Successors)}
+      <p class="text-[10px] txt-muted">Deliverable links are name matches. Planning can correct one in the Baseline_Links tab.</p>
+    </div>`;
+  } catch (e) { document.getElementById('modalBody').innerHTML = `<div class="text-xs text-rose-400">${esc(e.message)}</div>`; }
+}
+
+/* ============================================================================
+   v7.4 (P4.5): personal workspace on My Day
+============================================================================ */
+const WS_STATE = { loading: false, failedAt: 0 };
+function loadWorkspace_() {
+  if (!isReady() || WS_STATE.loading || (Date.now() - WS_STATE.failedAt < 60000)) return;
+  if (DB.workspace && DB.workspace.lastSync === DB.lastSync && DB.workspace._for === (ME && ME.email)) return;
+  WS_STATE.loading = true;
+  apiCall('getMyWorkspace', {}).then(d => { d._for = ME && ME.email; DB.workspace = d; saveCache(); if (STATE.tab === 'myday') render(); })
+    .catch(e => { WS_STATE.failedAt = Date.now(); toast('Could not load your My Day: ' + e.message, true); })
+    .finally(() => { WS_STATE.loading = false; });
+}
+function wsRow_(key, r) {
+  const t = esc(r.text || '');
+  if (key === 'tasks') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="text-xs font-semibold line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.group || '')}${r.waitingOnMe ? ' · waiting on you' : ''}</div></div><span class="shrink-0 text-[11px] font-bold ${r.overdue ? 'text-rose-400' : 'txt-muted'}">${r.due ? (r.overdue ? 'Overdue ' : 'Due ') + esc(r.due) : 'No due date'}</span></div>`;
+  if (key === 'lookahead' || key === 'notReady') return `<button onclick="openBaselineActivity('${esc(r.id)}')" class="text-left w-full"><div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="text-xs font-semibold line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.start)} to ${esc(r.finish)}${r.zone ? ' · ' + esc(r.zone) : ''}${r.crew ? ' · ' + esc(r.crew) : ''}</div>${r.note ? `<div class="text-[10px] txt-muted line-clamp-2">${esc(r.note)}</div>` : ''}</div><div class="shrink-0 text-right">${r.flag ? `<div class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(r.flag)}">${esc(r.flag)}</div>` : ''}<div class="text-[10px] font-bold ${blReadyClass_(r.readiness)}">${esc(r.readiness)}</div></div></div></button>`;
+  if (key === 'withUs') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.ref)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.status)}</div></div><span class="shrink-0 text-[11px] font-bold text-amber-400">${num(r.days)}d with us</span></div>`;
+  if (key === 'clock') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.ref)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.court)}</div></div><span class="shrink-0 text-[11px] font-bold ${r.daysLeft < 0 ? 'text-rose-400' : 'text-amber-400'}">${r.daysLeft < 0 ? Math.abs(r.daysLeft) + 'd over' : r.daysLeft + 'd left'}</span></div>`;
+  if (key === 'letters') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.id)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.party || '')} ${esc(r.date || '')}</div></div><span class="shrink-0 text-[11px] font-bold text-amber-400">${num(r.days)}d</span></div>`;
+  if (key === 'procurement') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.id)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.status)}${r.requiredBy ? ' · needed ' + esc(r.requiredBy) : ''}</div></div><span class="shrink-0 text-[11px] font-bold ${/overdue/i.test(r.bucket) ? 'text-rose-400' : 'text-amber-400'}">${esc(r.bucket)}</span></div>`;
+  return `<div class="text-xs">${t}</div>`;
+}
+const WS_GOTO = { tasks: 'followups', lookahead: 'schedule', notReady: 'schedule', withUs: 'engineering', clock: 'engineering', letters: 'records', procurement: 'procurement', pettyCash: 'records' };
+function workspaceBlock_() {
+  const w = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
+  loadWorkspace_();
+  if (!w) return `<div class="card p-4 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading your My Day…</div>`;
+  const tabs = visibleTabs().map(t => t.id);
+  return `<div class="space-y-3">${(w.order || []).map(k => {
+    const s = w.sections[k];
+    if (!s) return '';
+    const go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]) ? `<button onclick="setTab('${WS_GOTO[k]}')" class="text-[11px] text-blue-400 font-semibold">Open</button>` : '';
+    if (k === 'pettyCash') {
+      const p = s.summary || {};
+      return `<div class="card p-4 flex items-center justify-between gap-2"><div><h2 class="font-bold text-sm">${esc(s.title)}</h2><p class="text-xs txt-muted">${num(p.bills)} bills · ${esc(p.totalRO)} RO${p.oldestBill ? ' · oldest ' + esc(p.oldestBill) : ''}</p></div>${go}</div>`;
+    }
+    return `<div class="card p-4 space-y-2">
+      <div class="flex items-center justify-between gap-2"><h2 class="font-bold text-sm">${esc(s.title)} <span class="txt-muted font-semibold">(${num(s.total)})</span></h2>${go}</div>
+      ${s.rows.length ? s.rows.map(r => `<div class="card-sub p-2.5">${wsRow_(k, r)}</div>`).join('') + (s.total > s.rows.length ? `<p class="text-[11px] txt-muted">${s.total - s.rows.length} more in the tab.</p>` : '') : `<p class="text-xs txt-muted">${esc(s.note || 'Nothing here now.')}</p>`}
+      ${s.rows.length && s.note && k === 'clock' ? `<p class="text-[10px] txt-muted">${esc(s.note)}</p>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+
 function viewSchedule() {
+  const view = STATE.schedView || (ME && ME.role === 'Site' ? 'baseline' : 'progress');
+  const toggle = `<div class="flex flex-wrap gap-1.5">${[['progress', 'Progress & forecast'], ['baseline', 'Baseline Rev.2']].map(([id, l]) => `<button onclick="STATE.schedView='${id}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${view === id ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${l}</button>`).join('')}</div>`;
+  return `<div class="space-y-4">${toggle}${view === 'baseline' ? viewBaseline_() : viewScheduleProgress_()}</div>`;
+}
+function viewScheduleProgress_() {
   const k = DB.scheduleKpi || {};
   const sc = DB.scheduleSCurve || [];
   const wbs = DB.scheduleWbs || [];
@@ -1632,7 +1764,7 @@ function viewDeliverables_() {
         </div>
         ${lastC.WeekStart ? `<div class="text-xs"><b>${num(lastC.Submitted)}</b> submitted · <b>${num(lastC.Approved)}</b> approved or answered <span class="txt-muted">(week of ${esc(lastC.WeekStart)})</span></div>` : ''}
       </div>
-      ${curves.length > 1 ? `<div class="h-48"><canvas id="trackerCurveChart"></canvas></div><p class="text-[10px] txt-muted">Planned line comes with the Rev.2 baseline.</p>` : ''}
+      ${curves.length > 1 ? `<div class="h-48"><canvas id="trackerCurveChart"></canvas></div><p class="text-[10px] txt-muted">${curves.some(c => num(c.Planned) > 0) ? 'Planned = submissions in Rev.2 (cumulative), ' + num(lastC.Planned) + ' by the week of ' + esc(lastC.WeekStart) + '.' : 'Planned line appears after the first sync with the Rev.2 baseline.'}</p>` : ''}
       ${chipRow_([['Open', 'Open'], ['With Us', `With us (${cnt('With Us')})`], ['With Consultant', `With consultant (${cnt('With Consultant')})`], ['With Client', `With client (${cnt('With Client')})`], ['Closed', `Closed (${cnt('Closed')})`], ['All', 'All']], court, 'STATE.delCourt')}
       <select onchange="STATE.delType=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${types.map(t => `<option value="${esc(t)}" ${type === t ? 'selected' : ''}>Type: ${esc(t)}</option>`).join('')}</select>
       ${list.length ? `<div class="grid md:grid-cols-2 gap-2 max-h-[640px] overflow-y-auto pr-1">${list.slice(0, 200).map(d => `<div class="card-sub p-3 space-y-1.5">
@@ -1657,7 +1789,7 @@ function mountTrackerChart() {
     data: { labels: rows.map(r => String(r.WeekStart).slice(5)), datasets: [
       { label: 'Submitted', data: rows.map(r => num(r.Submitted)), borderColor: '#3b82f6', pointRadius: 0, tension: 0.2 },
       { label: 'Approved / answered', data: rows.map(r => num(r.Approved)), borderColor: '#10b981', pointRadius: 0, tension: 0.2 }
-    ] },
+    ].concat(rows.some(r => num(r.Planned) > 0) ? [{ label: 'Planned (Rev.2)', data: rows.map(r => num(r.Planned)), borderColor: '#f59e0b', borderDash: [5, 4], pointRadius: 0, tension: 0.2 }] : []) },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } } },
       scales: { x: { ticks: { color: tickColor, maxTicksLimit: 8 } }, y: { ticks: { color: tickColor }, beginAtZero: true } } }
   });
@@ -3158,6 +3290,12 @@ function insightsBlock(d) {
 }
 
 function viewMyDay() {
+  // v7.4 (P4.5): everyone but the CM gets a personal My Day built from the Sheet
+  if (ME && !can('VIEW_CM_PRIVATE_INBOX')) {
+    return `<div class="space-y-4"><div><h1 class="text-xl lg:text-2xl font-extrabold">My Day</h1>
+      <p class="text-xs txt-muted">${esc(fmtDateLong(serverToday()))} · ${esc((ME && ME.name) || '')}${ME && ME.role ? ' · ' + esc(ME.role) : ''}</p></div>
+      ${briefBlock()}${workspaceBlock_()}</div>`;
+  }
   const today = serverToday();
   const d = STATE.dayDate || today;
   const isToday = d === today, isPast = d < today;
@@ -3213,7 +3351,8 @@ function viewMyDay() {
     : `<h2 class="font-bold text-sm mt-1">${title1}</h2>${groupedLists(openList, false) || `<div class="card p-5 text-center text-xs txt-muted">No To Do rows for ${esc(d)} yet. They arrive when your Daily Brief writes Day_Log.</div>`}
        ${doneList.length ? `<h2 class="font-bold text-sm mt-1">${title2}</h2>${groupedLists(doneList, true)}` : ''}`;
 
-  return `<div class="space-y-4">${nav}${isToday ? briefBlock() : ''}${tiles}${firstBlock}${insightsBlock(d)}</div>`;
+  const ws = isToday ? `<details class="card p-3" ${STATE.cmWsOpen ? 'open' : ''} ontoggle="STATE.cmWsOpen=this.open"><summary class="cursor-pointer font-bold text-sm">My workspace: lookahead, hold points, clocks, letters</summary><div class="mt-3">${STATE.cmWsOpen ? workspaceBlock_() : ''}</div></details>` : '';
+  return `<div class="space-y-4">${nav}${isToday ? briefBlock() : ''}${tiles}${firstBlock}${ws}${insightsBlock(d)}</div>`;
 }
 
 /* ---------- v5.5 auto-refresh: ping every 60 s, reload only when lastSync changed ---------- */
