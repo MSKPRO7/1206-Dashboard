@@ -206,7 +206,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.3.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.3.1'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -235,7 +235,7 @@ let STATE = {
   itemFilter: 'All Open',
   intFilter: 'Open',
   itemOwner: 'All',
-  engSubTab: 'radar', // radar | qaqc | conflicts | audit | clock | mom (v6)
+  engSubTab: 'radar', // radar | qaqc | conflicts | audit | clock | tracker | mom
   procQRef: '', // v6 selected request in Quotations & Comply
   engFilter: 'Bottlenecks',
   engType: 'All',
@@ -302,9 +302,11 @@ const VIEW_NEEDS = {
   today: ['activities', 'manpower', 'gate'],
   schedule: ['scheduleLookahead', 'scheduleSCurve', 'scheduleWbs'],
   procurement: ['scheduleLookahead', 'procQuotes', 'procComply'],
+  engineering: ['deliverableTracker', 'trackerCurves'],
+  records: ['letterLog', 'pettyCash', 'registerIndex'],
   drawer: ['activities', 'gate', 'scheduleLookahead']
 };
-const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply' };
+const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply', deliverableTracker: 'Deliverables', trackerCurves: 'Submittal curves', letterLog: 'Letter Log', pettyCash: 'Petty Cash', registerIndex: 'Registers' };
 const TAB_LOADING = {};   // key -> promise of the getTab call in flight
 const TAB_FAILED_AT = {}; // key -> time of the last failed load (no retry for 60 s, e.g. offline)
 function missingTabs(keys) {
@@ -358,6 +360,7 @@ const TABS = [
   { id: 'interfaces', label: 'Interfaces', short: 'Interfaces', icon: 'git-merge' },
   { id: 'followups', label: 'Follow-ups', short: 'Tasks', icon: 'check-square' },
   { id: 'meetings', label: 'Meetings', short: 'Meetings', icon: 'calendar' },
+  { id: 'records', label: 'Letters & Logs', short: 'Logs', icon: 'folder-open' },
   { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' }
 ];
 
@@ -659,8 +662,10 @@ function render() {
   else if (STATE.tab === 'followups') root.innerHTML = viewFollowups();
   else if (STATE.tab === 'interfaces') root.innerHTML = viewInterfaces();
   else if (STATE.tab === 'meetings') root.innerHTML = viewMeetings();
-  if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
+  else if (STATE.tab === 'records') root.innerHTML = viewRecords();
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
+  if (STATE.tab === 'engineering' && STATE.engSubTab === 'tracker' && (DB.trackerCurves || []).length) loadChartJs().then(() => setTimeout(mountTrackerChart, 30)).catch(() => {});
+  if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
   lucide.createIcons();
 }
 
@@ -1230,7 +1235,21 @@ function viewProcurement() {
       </div>
 
       ${filtered.length ? `
-      <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+      <div class="md:hidden space-y-2 max-h-[620px] overflow-y-auto pr-1">
+        ${filtered.slice(0, 150).map(p => `<div class="card-sub p-3 space-y-1.5 text-xs">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0"><div class="font-mono font-bold break-all">${esc(p.Ref)}</div><div class="text-[10px] txt-muted">${esc(p.SourceType)} · ${esc(p.Category)} · ${esc(p.Date || '—')}</div></div>
+            <span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(p.ActionBucket)}">${esc(p.ActionBucket)}</span>
+          </div>
+          <div class="font-semibold line-clamp-2" title="${esc(p.Description)}">${esc(p.Description)}</div>
+          ${p.Remarks ? `<div class="text-[11px] txt-muted line-clamp-2">${esc(p.Remarks)}</div>` : ''}
+          <div class="flex items-center justify-between gap-2">
+            <span class="txt-muted">PO ${num(p.PO_Qty)} · Bal <b>${num(p.Balance_Qty)}</b> · GRN ${num(p.GRN_Qty)} · <b class="${p.SourceType==='MAS-Float'?(num(p.AgingDays)<=0?'text-rose-400':'text-amber-400'):(num(p.AgingDays)>30?'text-rose-400':'')}">${p.SourceType==='MAS-Float' ? (esc(p.AgingDays)+'d float') : (num(p.AgingDays)+'d')}</b></span>
+            <button onclick="raiseProcFollowup(${JSON.stringify(p.Description).replace(/"/g,'&quot;')}, ${JSON.stringify(p.Ref).replace(/"/g,'&quot;')})" class="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 text-[11px] font-bold">+ Follow-up</button>
+          </div>
+        </div>`).join('')}
+      </div>
+      <div class="hidden md:block overflow-x-auto max-h-[520px] overflow-y-auto">
         <table class="w-full text-xs">
           <thead><tr class="border-b bdr txt-muted text-left">
             <th class="py-2 pr-3">Bucket</th><th class="py-2 pr-3">Type & Ref</th><th class="py-2 pr-3">Item / Package</th><th class="py-2 pr-3">Date</th><th class="py-2 pr-3">PO / Bal / GRN</th><th class="py-2 pr-3">Age / Float</th><th class="py-2 text-right">Action</th>
@@ -1281,6 +1300,7 @@ function viewEngineering() {
     { id: 'conflicts', label: `Record Conflicts (${confs.filter(c=>c.Status!=='Settled').length} open)` },
     { id: 'audit', label: `Weekly Audit & Data Flags (${audits.length + checks.length})` },
     { id: 'clock', label: `Submittal Clock (${(DB.submittalClock || []).filter(c => c.Clock === 'Overdue').length} overdue)` },
+    { id: 'tracker', label: `Deliverables (${(DB.deliverableTracker || []).filter(d => d.Court && d.Court !== 'Closed').length} open)` },
     { id: 'mom', label: `Client MoM Check (${(DB.momRegister || []).filter(m => m.CheckStatus !== 'Checked').length} to look at)` }
   ];
 
@@ -1363,6 +1383,8 @@ function viewEngineering() {
       </div>`;
   } else if (STATE.engSubTab === 'clock') {
     body = viewSubmittalClock_();
+  } else if (STATE.engSubTab === 'tracker') {
+    body = viewDeliverables_();
   } else if (STATE.engSubTab === 'mom') {
     body = viewMomCheck_();
   } else if (STATE.engSubTab === 'conflicts') {
@@ -1484,7 +1506,15 @@ function viewProcQuotes_() {
         <h2 class="font-bold text-sm">Quotations & Comply Statement (civil first, ${reqs.length} requests)</h2>
         <p class="text-[11px] txt-muted">From Proc_Requests, Proc_Quotes and Proc_Comply. Files sit in 1206 - iData > 03 - Analyze. Non-civil requests are marked.</p>
       </div>
-      <div class="overflow-x-auto">
+      <div class="md:hidden space-y-2">
+        ${reqs.map(x => `<button onclick="STATE.procQRef=${JSON.stringify(x.Ref).replace(/"/g,'&quot;')};render()" class="w-full text-left card-sub p-3 space-y-1 text-xs ${x.Ref===sel?'ring-2 ring-blue-500':''} ${isCivil_(x)?'':'opacity-70'}">
+          <div class="flex items-start justify-between gap-2"><span class="font-mono font-bold break-all">${esc(x.Ref)}</span><span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(x.MailStage || x.TrackerStage)}">${esc(x.MailStage || x.TrackerStage || '—')}</span></div>
+          <div class="font-semibold">${esc(x.Item)}${isCivil_(x)?'':' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold">NON-CIVIL</span>'}</div>
+          <div class="txt-muted">${esc(x.Quotes || '0')} quotes${x.Vendors ? ' · ' + esc(x.Vendors) : ''}${x.Lowest ? ' · lowest <b>' + esc(x.Lowest) + '</b>' : ''}</div>
+          ${x.NextStep ? `<div class="line-clamp-2">Next: ${esc(x.NextStep)}</div>` : ''}
+        </button>`).join('')}
+      </div>
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full text-xs">
           <thead><tr class="border-b bdr txt-muted text-left">
             <th class="py-2 pr-3">Ref</th><th class="py-2 pr-3">Item</th><th class="py-2 pr-3">Stage</th><th class="py-2 pr-3">Quotes</th><th class="py-2 pr-3">Lowest</th><th class="py-2 pr-3">Next step</th>
@@ -1520,49 +1550,217 @@ function viewProcQuotes_() {
 
       ${vendors.length ? `<div class="card-sub p-3 space-y-2">
         <div class="font-bold text-xs">${esc(sel)} · comply statement</div>
-        <div class="overflow-x-auto"><table class="w-full text-xs">
-          <thead><tr class="border-b bdr txt-muted text-left"><th class="py-1.5 pr-2">Sr</th><th class="py-1.5 pr-3">Requirement</th><th class="py-1.5 pr-3">AHT requirement</th>${vendors.map(v => `<th class="py-1.5 pr-3">${esc(v)}</th>`).join('')}</tr></thead>
-          <tbody class="divide-y bdr">${reqKeys.map(k => `<tr>
-            <td class="py-1.5 pr-2 txt-muted">${esc(k.Sr)}</td>
-            <td class="py-1.5 pr-3 font-semibold">${esc(k.Requirement)}</td>
-            <td class="py-1.5 pr-3 txt-muted">${esc(k.AHT)}</td>
-            ${vendors.map(v => { const val = cell(k.k, v); return `<td class="py-1.5 pr-3"><span class="px-1.5 py-0.5 rounded ${complyClass_(val)}">${esc(val || '—')}</span></td>`; }).join('')}
+        <p class="text-[10px] txt-muted">Long cells show two lines; tap or hover a cell to read all of it. Scroll sideways for more vendors.</p>
+        <div class="overflow-x-auto max-h-[520px] overflow-y-auto"><table class="text-xs table-fixed" style="min-width:${300 + 140 * vendors.length}px">
+          <colgroup><col style="width:36px"><col style="width:180px"><col style="width:150px">${vendors.map(() => '<col style="width:140px">').join('')}</colgroup>
+          <thead><tr class="border-b bdr txt-muted text-left align-bottom"><th class="py-1.5 pr-2 sticky left-0 z-10" style="background:var(--surface2)">Sr</th><th class="py-1.5 pr-3 sticky left-[36px] z-10" style="background:var(--surface2)">Requirement</th><th class="py-1.5 pr-3">AHT requirement</th>${vendors.map(v => `<th class="py-1.5 pr-3"><div class="line-clamp-2" title="${esc(v)}">${esc(v)}</div></th>`).join('')}</tr></thead>
+          <tbody class="divide-y bdr">${reqKeys.map(k => `<tr class="align-top">
+            <td class="py-1.5 pr-2 txt-muted sticky left-0" style="background:var(--surface2)">${esc(k.Sr)}</td>
+            <td class="py-1.5 pr-3 font-semibold sticky left-[36px]" style="background:var(--surface2)"><div class="line-clamp-3" title="${esc(k.Requirement)}">${esc(k.Requirement)}</div></td>
+            <td class="py-1.5 pr-3 txt-muted"><div class="line-clamp-3" title="${esc(k.AHT)}">${esc(k.AHT)}</div></td>
+            ${vendors.map(v => { const val = cell(k.k, v); return `<td class="py-1.5 pr-3"><div class="line-clamp-3 px-1.5 py-0.5 rounded ${complyClass_(val)}" title="${esc(val)}" onclick="this.classList.toggle('line-clamp-3')">${esc(val || '—')}</div></td>`; }).join('')}
           </tr>`).join('')}</tbody></table></div>
       </div>` : ''}
     </div>`;
 }
 
+/* ============================================================================
+   v7.3.1 (P4.2 / P4.3): TWO-COURT SUBMITTAL CLOCK, DELIVERABLE TRACKER, LETTERS & LOGS
+============================================================================ */
+function courtClass_(c) {
+  return c === 'With Us' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+    : c === 'With Client' ? 'bg-purple-500/15 text-purple-400 border-purple-500/30'
+    : c === 'With Consultant' ? 'bg-blue-500/15 text-blue-400 border-blue-500/30'
+    : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+}
+function chipRow_(items, cur, setter) {
+  return `<div class="flex flex-wrap gap-1.5">${items.map(([id, label]) => `<button onclick="${setter}=${JSON.stringify(id).replace(/"/g, '&quot;')};render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${cur === id ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${esc(label)}</button>`).join('')}</div>`;
+}
+function openLink_(url) { return url && /^https:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : ''; }
+
 function viewSubmittalClock_() {
-  const all = (DB.submittalClock || []).filter(c => !STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search));
-  const basis = all.length ? all[0].Basis : '';
-  const cnt = s => all.filter(c => c.Clock === s).length;
+  const rowsAll = DB.submittalClock || [];
+  const court = STATE.clockCourt || 'All';
+  const all = rowsAll.filter(c => (court === 'All' || (c.Court || 'With Consultant') === court) && (!STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search)));
+  const n = k => rowsAll.filter(c => (c.Court || 'With Consultant') === k).length;
+  const over = k => rowsAll.filter(c => (c.Court || 'With Consultant') === k && c.Clock === 'Overdue').length;
+  const basisC = (rowsAll.find(c => (c.Court || 'With Consultant') !== 'With Us') || {}).Basis || '';
+  const basisU = (rowsAll.find(c => c.Court === 'With Us') || {}).Basis || '';
+  const row = c => `<div class="card-sub p-3 space-y-1.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0"><div class="font-mono font-bold text-xs break-all">${esc(c.Ref)}</div>
+          <div class="text-[11px] line-clamp-2" title="${esc(c.Title)}">${esc(c.Title)}</div></div>
+        <span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${c.Clock === 'Overdue' ? badgeClass('overdue') : c.Clock === 'Due soon' ? badgeClass('pending') : badgeClass('open')}">${esc(c.Clock)}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${courtClass_(c.Court || 'With Consultant')}">${esc(c.Court || 'With Consultant')}</span>
+        <span class="txt-muted">${esc(c.Type)} ${esc(c.Rev || '')}</span>
+        <span><b>${num(c.DaysInCourt || c.DaysWithConsultant)}d</b> of ${num(c.ReviewDays)}d · due ${esc(c.DueDate)}</span>
+        <span class="font-bold ${num(c.DaysLeft) < 0 ? 'text-rose-400' : num(c.DaysLeft) <= 3 ? 'text-amber-400' : ''}">${num(c.DaysLeft)}d left</span>
+      </div>
+      <div class="text-[11px] txt-muted">Consultant: ${esc(c.ConsultantStatus || c.Status || '—')}${c.ClientStatus ? ' · Client: ' + esc(c.ClientStatus) : ''}${c.LetterRefs ? ' · Letters: ' + esc(c.LetterRefs) : ''} ${openLink_(c.DriveLink)}</div>
+    </div>`;
   return `
     <div class="card p-4 space-y-3">
       <div>
-        <h2 class="font-extrabold text-base">Submittal Clock: days with the consultant vs review period</h2>
-        <p class="text-xs txt-muted">Open MS, MAS, shop drawings and PQ with no response yet. <b>${cnt('Overdue')}</b> overdue · <b>${cnt('Due soon')}</b> due within 3 days · <b>${cnt('Within period')}</b> within period.</p>
-        ${basis ? `<p class="text-[11px] mt-1 ${/not verified/i.test(basis)?'text-amber-400':'txt-muted'}">Review period basis: ${esc(basis)}</p>` : ''}
+        <h2 class="font-extrabold text-base">Submittal Clock: who holds each open item</h2>
+        <p class="text-xs txt-muted">Latest revisions of MS, MAS, shop drawings, PQ, other submittals and TQs. Consultant and client status are kept apart; the client's word counts when given.</p>
+        ${basisC ? `<p class="text-[11px] mt-1 ${/not verified/i.test(basisC) ? 'text-amber-400' : 'txt-muted'}">Review period: ${esc(basisC)}</p>` : ''}
+        ${basisU ? `<p class="text-[11px] ${/not contract|internal/i.test(basisU) ? 'text-amber-400' : 'txt-muted'}">Resubmission: ${esc(basisU)}</p>` : ''}
       </div>
-      ${all.length ? `<div class="overflow-x-auto max-h-[540px] overflow-y-auto">
-        <table class="w-full text-xs">
-          <thead><tr class="border-b bdr txt-muted text-left">
-            <th class="py-2 pr-3">Clock</th><th class="py-2 pr-3">Type & Ref</th><th class="py-2 pr-3">Title</th><th class="py-2 pr-3">Submitted</th><th class="py-2 pr-3">Due</th><th class="py-2 pr-3">With consultant</th><th class="py-2 pr-3">Days left</th><th class="py-2">File</th>
-          </tr></thead>
-          <tbody class="divide-y bdr">
-            ${all.map(c => `<tr>
-              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${c.Clock==='Overdue'?badgeClass('overdue'):c.Clock==='Due soon'?badgeClass('pending'):badgeClass('open')}">${esc(c.Clock)}</span></td>
-              <td class="py-2 pr-3 whitespace-nowrap"><div class="font-mono font-semibold">${esc(c.Ref)}</div><div class="text-[10px] txt-muted">${esc(c.Type)} · ${esc(c.Status)}</div></td>
-              <td class="py-2 pr-3 max-w-md">${esc(c.Title)}</td>
-              <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(c.SubmittedDate)}</td>
-              <td class="py-2 pr-3 whitespace-nowrap">${esc(c.DueDate)}</td>
-              <td class="py-2 pr-3 whitespace-nowrap">${num(c.DaysWithConsultant)}d of ${num(c.ReviewDays)}d</td>
-              <td class="py-2 pr-3 font-bold whitespace-nowrap ${num(c.DaysLeft)<0?'text-rose-400':num(c.DaysLeft)<=3?'text-amber-400':''}">${num(c.DaysLeft)}d</td>
-              <td class="py-2">${c.DriveLink ? `<a href="${esc(c.DriveLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No open submittals waiting on the consultant, or the v6 sync has not run yet.</div>`}
+      ${chipRow_([['All', `All (${rowsAll.length})`], ['With Consultant', `With consultant (${n('With Consultant')}, ${over('With Consultant')} overdue)`], ['With Client', `With client (${n('With Client')})`], ['With Us', `With us to resubmit (${n('With Us')}, ${over('With Us')} overdue)`]], court, 'STATE.clockCourt')}
+      ${all.length ? `<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-[600px] overflow-y-auto pr-1">${all.map(row).join('')}</div>`
+        : `<div class="p-6 text-center text-xs txt-muted card-sub">Nothing open in this court, or the v7.3.1 sync has not run yet.</div>`}
     </div>`;
+}
+
+function viewDeliverables_() {
+  const all = DB.deliverableTracker || [];
+  const court = STATE.delCourt || 'Open';
+  const type = STATE.delType || 'All';
+  const types = ['All', ...new Set(all.map(d => d.Type).filter(Boolean))];
+  const list = all.filter(d => (court === 'All' || (court === 'Open' ? d.Court !== 'Closed' : d.Court === court)) && (type === 'All' || d.Type === type) && (!STATE.search || JSON.stringify(d).toLowerCase().includes(STATE.search)));
+  const cnt = k => all.filter(d => d.Court === k).length;
+  const curves = (DB.trackerCurves || []).filter(c => c.DocType === 'All');
+  const lastC = curves[curves.length - 1] || {};
+  return `
+    <div class="card p-4 space-y-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 class="font-extrabold text-base">Deliverable Tracker (${all.length} deliverables, all revisions together)</h2>
+          <p class="text-xs txt-muted">Built from the engineering logs each sync. Review and resubmission days add up across revisions.</p>
+        </div>
+        ${lastC.WeekStart ? `<div class="text-xs"><b>${num(lastC.Submitted)}</b> submitted · <b>${num(lastC.Approved)}</b> approved or answered <span class="txt-muted">(week of ${esc(lastC.WeekStart)})</span></div>` : ''}
+      </div>
+      ${curves.length > 1 ? `<div class="h-48"><canvas id="trackerCurveChart"></canvas></div><p class="text-[10px] txt-muted">Planned line comes with the Rev.2 baseline.</p>` : ''}
+      ${chipRow_([['Open', 'Open'], ['With Us', `With us (${cnt('With Us')})`], ['With Consultant', `With consultant (${cnt('With Consultant')})`], ['With Client', `With client (${cnt('With Client')})`], ['Closed', `Closed (${cnt('Closed')})`], ['All', 'All']], court, 'STATE.delCourt')}
+      <select onchange="STATE.delType=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${types.map(t => `<option value="${esc(t)}" ${type === t ? 'selected' : ''}>Type: ${esc(t)}</option>`).join('')}</select>
+      ${list.length ? `<div class="grid md:grid-cols-2 gap-2 max-h-[640px] overflow-y-auto pr-1">${list.slice(0, 200).map(d => `<div class="card-sub p-3 space-y-1.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0"><div class="font-mono font-bold text-xs break-all">${esc(d.LatestRef)}</div><div class="text-[11px] line-clamp-2" title="${esc(d.Title)}">${esc(d.Title)}</div></div>
+          <span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${courtClass_(d.Court)}">${esc(d.Court)}${d.DaysInCourt !== '' && d.DaysInCourt != null ? ' ' + num(d.DaysInCourt) + 'd' : ''}</span>
+        </div>
+        <div class="text-[11px]"><b>${esc(d.Stage)}</b> · ${esc(d.Type)} · ${esc(d.LatestRev)} of ${num(d.Revisions)} · consultant ${num(d.ConsultantReviewDays)}d, us ${num(d.ContractorResubDays)}d</div>
+        <div class="text-[11px] txt-muted">Consultant: ${esc(d.ConsultantStatus || '—')}${d.ClientStatus ? ' · Client: ' + esc(d.ClientStatus) : ''}${d.LetterRefs ? ' · Letters: ' + esc(d.LetterRefs) : ''} ${openLink_(d.DriveLink)}</div>
+        <details class="text-[10px] txt-muted"><summary class="cursor-pointer">History</summary>${esc(d.History)}</details>
+      </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No deliverables match, or the v7.3.1 sync has not run yet.</div>`}
+    </div>`;
+}
+function mountTrackerChart() {
+  const el = document.getElementById('trackerCurveChart');
+  if (!el || !window.Chart) return;
+  const rows = (DB.trackerCurves || []).filter(c => c.DocType === 'All');
+  if (window._trkChart) window._trkChart.destroy();
+  const tickColor = document.documentElement.classList.contains('dark') ? '#94a3b8' : '#475569';
+  window._trkChart = new Chart(el, {
+    type: 'line',
+    data: { labels: rows.map(r => String(r.WeekStart).slice(5)), datasets: [
+      { label: 'Submitted', data: rows.map(r => num(r.Submitted)), borderColor: '#3b82f6', pointRadius: 0, tension: 0.2 },
+      { label: 'Approved / answered', data: rows.map(r => num(r.Approved)), borderColor: '#10b981', pointRadius: 0, tension: 0.2 }
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } } },
+      scales: { x: { ticks: { color: tickColor, maxTicksLimit: 8 } }, y: { ticks: { color: tickColor }, beginAtZero: true } } }
+  });
+}
+
+function fieldsLine_(json) {
+  let f = {};
+  try { f = JSON.parse(json || '{}'); } catch (e) { f = {}; }
+  return Object.keys(f).slice(0, 8).map(k => `<span class="txt-muted">${esc(k)}:</span> ${esc(f[k])}`).join(' · ');
+}
+const REG_CACHE = {}; // 'Register|Sheet' -> rows (memory only, reloads after each sync)
+async function loadRegister_(register, sheet) {
+  const k = register + '|' + (sheet || '');
+  STATE.regSel = k;
+  render();
+  if (REG_CACHE[k] && REG_CACHE[k].lastSync === DB.lastSync) return;
+  try {
+    const d = await apiCall('getRegister', { register, sheet: sheet || '' });
+    REG_CACHE[k] = { rows: d.rows || [], lastSync: DB.lastSync };
+  } catch (e) { toast('Could not load ' + register + ': ' + e.message, true); }
+  if (STATE.tab === 'records' && STATE.regSel === k) render();
+}
+
+function viewRecords() {
+  const canPC = can('VIEW_PETTY_CASH');
+  const subs = [['letters', 'Letters'], ['registers', 'Registers']].concat(canPC ? [['petty', 'Petty Cash']] : []);
+  let sub = STATE.recSub || 'letters';
+  if (!subs.some(s => s[0] === sub)) sub = 'letters';
+  const q = STATE.search || '';
+  let body = '';
+  if (sub === 'letters') {
+    const all = DB.letterLog || [];
+    const books = ['All', ...new Set(all.map(l => l.Book).filter(Boolean))];
+    const book = STATE.recBook || 'All';
+    const waiting = l => l.AgingDays !== '' && l.AgingDays != null;
+    const list = all.filter(l => (book === 'All' || l.Book === book) && (!STATE.recReply || waiting(l)) && (!q || JSON.stringify(l).toLowerCase().includes(q)))
+      .sort((a, b) => (waiting(b) ? num(b.AgingDays) + 10000 : 0) - (waiting(a) ? num(a.AgingDays) + 10000 : 0) || String(b.Date).localeCompare(String(a.Date)));
+    const nWait = all.filter(waiting).length;
+    body = `
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Letter Log (${all.length})</h2>
+          <p class="text-xs txt-muted">Letters out and in, EIs, SIs, events, NOCs and permits from the Team Drive Letter Log. ${nWait} incoming item${nWait === 1 ? '' : 's'} marked reply needed with no reply recorded.</p></div>
+        ${chipRow_(books.map(b => [b, b]), book, 'STATE.recBook')}
+        <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${STATE.recReply ? 'checked' : ''} onchange="STATE.recReply=this.checked;render()"> Only reply needed, no reply yet</label>
+        ${list.length ? `<div class="space-y-1.5 max-h-[620px] overflow-y-auto pr-1">${list.slice(0, 300).map(l => `<div class="card-sub p-2.5 text-xs space-y-1">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0"><span class="font-mono font-bold break-all">${esc(l.Ref || '—')}</span> <span class="txt-muted">${esc(l.Book)} · ${esc(l.Date || '')}${l.Party ? ' · ' + esc(l.Party) : ''}</span></div>
+            ${waiting(l) ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${num(l.AgingDays) > 7 ? badgeClass('overdue') : badgeClass('pending')}">No reply ${num(l.AgingDays)}d</span>` : (l.Status ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(l.Status)}">${esc(l.Status)}</span>` : '')}
+          </div>
+          <div class="line-clamp-2" title="${esc(l.Subject)}">${esc(l.Subject)}</div>
+          <div class="text-[11px] txt-muted">${l.Reply ? 'Reply: ' + esc(l.Reply) + ' · ' : ''}${l.Expiry ? 'Expiry: ' + esc(l.Expiry) + ' · ' : ''}${esc(l.Remarks || '')} ${openLink_(l.Link)}</div>
+        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No letters match, or the v7.3.1 sync has not run yet.</div>`}
+      </div>`;
+  } else if (sub === 'registers') {
+    const idx = (DB.registerIndex || []).slice().sort((a, b) => String(a.Register).localeCompare(String(b.Register)) || String(a.Sheet).localeCompare(String(b.Sheet)));
+    const sel = STATE.regSel || '';
+    const cache = REG_CACHE[sel];
+    const [selReg, selSheet] = sel.split('|');
+    const rows = cache ? cache.rows.filter(r => !q || JSON.stringify(r).toLowerCase().includes(q)) : [];
+    body = `
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Project registers (${idx.length} sheets)</h2>
+          <p class="text-xs txt-muted">RFI, IFC and shop drawings, BOQ items, design scope, MEP clearance, MIRs, the Project Log and the Masirah registers, read from the Team Drive. Open counts rows with no closing status.</p></div>
+        ${idx.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${idx.map(r => { const k = r.Register + '|' + r.Sheet; return `<button onclick='loadRegister_(${JSON.stringify(r.Register).replace(/'/g, "&#39;")}, ${JSON.stringify(r.Sheet).replace(/'/g, "&#39;")})' class="card-sub p-2.5 text-left text-xs ${sel === k ? 'ring-2 ring-blue-500' : ''}">
+          <div class="font-bold">${esc(r.Register)}</div><div class="txt-muted">${esc(r.Sheet)} · ${num(r.Rows)} rows · ${num(r.Open)} open${r.LastDate ? ' · last ' + esc(r.LastDate) : ''}</div></button>`; }).join('')}</div>`
+          : `<div class="p-6 text-center text-xs txt-muted card-sub">No registers read yet. They appear after the first v7.3.1 sync.</div>`}
+        ${sel ? `<div class="space-y-1.5">
+          <div class="font-bold text-xs">${esc(selReg)} · ${esc(selSheet)} ${cache ? '(' + rows.length + ')' : '<span class="txt-muted">loading…</span>'}</div>
+          <div class="space-y-1.5 max-h-[560px] overflow-y-auto pr-1">${rows.slice(0, 400).map(r => `<div class="card-sub p-2.5 text-xs space-y-1">
+            <div class="flex items-start justify-between gap-2"><div class="min-w-0"><span class="font-mono font-bold break-all">${esc(r.Ref || '#' + r.Row)}</span> <span class="txt-muted">${esc(r.Date || '')}${r.Group ? ' · ' + esc(r.Group) : ''}${r.Party ? ' · ' + esc(r.Party) : ''}</span></div>
+              ${r.Status ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(r.Status)}">${esc(r.Status)}</span>` : ''}</div>
+            ${r.Title ? `<div class="line-clamp-2" title="${esc(r.Title)}">${esc(r.Title)}</div>` : ''}
+            <div class="text-[11px] line-clamp-2">${fieldsLine_(r.Fields)} ${openLink_(r.Link)}</div>
+          </div>`).join('')}</div></div>` : ''}
+      </div>`;
+  } else {
+    const all = DB.pettyCash || [];
+    const list = all.filter(p => !q || JSON.stringify(p).toLowerCase().includes(q));
+    const sum = arr => arr.reduce((s, p) => s + num(p.AmountRO), 0);
+    const unpaid = all.filter(p => p.PaymentStatus && !/paid|settled|done/i.test(p.PaymentStatus));
+    const byType = {};
+    all.forEach(p => { const t = p.Type || 'Other'; byType[t] = (byType[t] || 0) + num(p.AmountRO); });
+    body = `
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Petty Cash (${all.length} bills)</h2>
+          <p class="text-xs txt-muted">From the store expenses file in the Team Drive. Shown to CM, PD, GM, Contracts, Planning and QS only.</p></div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+          <div class="card-sub p-2.5"><div class="txt-muted">Total</div><div class="text-base font-extrabold">${sum(all).toFixed(3)} RO</div></div>
+          <div class="card-sub p-2.5"><div class="txt-muted">Not marked paid</div><div class="text-base font-extrabold ${unpaid.length ? 'text-amber-400' : ''}">${unpaid.length} · ${sum(unpaid).toFixed(3)} RO</div></div>
+          ${Object.keys(byType).slice(0, 2).map(t => `<div class="card-sub p-2.5"><div class="txt-muted truncate">${esc(t)}</div><div class="text-base font-extrabold">${byType[t].toFixed(3)} RO</div></div>`).join('')}
+        </div>
+        ${list.length ? `<div class="space-y-1.5 max-h-[560px] overflow-y-auto pr-1">${list.slice().reverse().slice(0, 300).map(p => `<div class="card-sub p-2.5 text-xs flex items-start justify-between gap-2">
+          <div class="min-w-0"><div class="font-semibold line-clamp-2" title="${esc(p.Particulars)}">${esc(p.Particulars || '—')}</div>
+            <div class="text-[11px] txt-muted">${esc(p.BillDate || '')} · ${esc(p.Type || '')}${p.Person ? ' · ' + esc(p.Person) : ''}${p.VoucherNo ? ' · voucher ' + esc(p.VoucherNo) : ''}</div></div>
+          <div class="text-right shrink-0"><div class="font-bold">${num(p.AmountRO).toFixed(3)}</div><div class="text-[10px] ${p.PaymentStatus && !/paid|settled|done/i.test(p.PaymentStatus) ? 'text-amber-400' : 'txt-muted'}">${esc(p.PaymentStatus || '')}</div></div>
+        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No petty cash rows yet. They appear after the first v7.3.1 sync.</div>`}
+      </div>`;
+  }
+  return `
+    <div><h1 class="text-xl lg:text-2xl font-extrabold">Letters & Logs</h1>
+      <p class="text-xs txt-muted">Team Drive registers in one place. Search works on every list.</p></div>
+    ${chipRow_(subs, sub, 'STATE.recSub')}
+    ${body}`;
 }
 
 function viewMomCheck_() {
