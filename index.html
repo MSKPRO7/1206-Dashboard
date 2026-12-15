@@ -206,7 +206,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.4.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.5.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -304,9 +304,10 @@ const VIEW_NEEDS = {
   procurement: ['scheduleLookahead', 'procQuotes', 'procComply'],
   engineering: ['deliverableTracker', 'trackerCurves'],
   records: ['letterLog', 'pettyCash', 'registerIndex'],
+  control: ['control'],
   drawer: ['activities', 'gate', 'scheduleLookahead']
 };
-const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply', deliverableTracker: 'Deliverables', trackerCurves: 'Submittal curves', letterLog: 'Letter Log', pettyCash: 'Petty Cash', registerIndex: 'Registers', baseline: 'Baseline Rev.2' };
+const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply', deliverableTracker: 'Deliverables', trackerCurves: 'Submittal curves', letterLog: 'Letter Log', pettyCash: 'Petty Cash', registerIndex: 'Registers', baseline: 'Baseline Rev.2', control: 'Audit & Board' };
 const TAB_LOADING = {};   // key -> promise of the getTab call in flight
 const TAB_FAILED_AT = {}; // key -> time of the last failed load (no retry for 60 s, e.g. offline)
 function missingTabs(keys) {
@@ -343,6 +344,7 @@ function mergeBootstrap(data) {
   if (DB) { // v7.4: keep the baseline notes and this user's workspace until they reload
     if (DB.baselineMeta && !data.baselineMeta) data.baselineMeta = DB.baselineMeta;
     if (DB.workspace && !data.workspace) data.workspace = DB.workspace;
+    if (DB.control && !data.control) data.control = DB.control; // v7.5: an object, not rows
   }
   return data;
 }
@@ -370,6 +372,7 @@ const TABS = [
   { id: 'followups', label: 'Follow-ups', short: 'Tasks', icon: 'check-square' },
   { id: 'meetings', label: 'Meetings', short: 'Meetings', icon: 'calendar' },
   { id: 'records', label: 'Letters & Logs', short: 'Logs', icon: 'folder-open' },
+  { id: 'control', label: 'Audit & Board', short: 'Audit', icon: 'landmark' },
   { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' }
 ];
 
@@ -672,6 +675,7 @@ function render() {
   else if (STATE.tab === 'interfaces') root.innerHTML = viewInterfaces();
   else if (STATE.tab === 'meetings') root.innerHTML = viewMeetings();
   else if (STATE.tab === 'records') root.innerHTML = viewRecords();
+  else if (STATE.tab === 'control') root.innerHTML = viewControl();
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
   if (STATE.tab === 'engineering' && STATE.engSubTab === 'tracker' && (DB.trackerCurves || []).length) loadChartJs().then(() => setTimeout(mountTrackerChart, 30)).catch(() => {});
   if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
@@ -1811,6 +1815,112 @@ async function loadRegister_(register, sheet) {
     REG_CACHE[k] = { rows: d.rows || [], lastSync: DB.lastSync };
   } catch (e) { toast('Could not load ' + register + ': ' + e.message, true); }
   if (STATE.tab === 'records' && STATE.regSel === k) render();
+}
+
+/* ============================================================================
+   v7.5.0 (Phase 4, bundle C): AUDIT FINDINGS, CONTRACT CLOCKS, PROJECT BOARD
+   One getTab key "control". The server filters findings by discipline for each
+   role, and sends clocks and the board only to the roles that may see them.
+============================================================================ */
+function ctlData_() { const c = DB.control; return (c && typeof c === 'object' && !Array.isArray(c)) ? c : { findings: [], clocks: [], clauses: [], agenda: [], decisions: [], can: {} }; }
+function sevBadge_(s) { return `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${s === 'High' ? badgeClass('high') : s === 'Medium' ? badgeClass('medium') : badgeClass('')}">${esc(s || '—')}</span>`; }
+function clockBadge_(s) {
+  const cls = s === 'Overdue' ? badgeClass('overdue') : s === 'Due soon' ? badgeClass('pending') : s === 'Closed' ? badgeClass('closed') : s === 'Open' ? badgeClass('open') : badgeClass('');
+  return `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${cls}">${esc(s || '—')}</span>`;
+}
+function viewControl() {
+  const c = ctlData_();
+  const canC = !!(c.can && c.can.clocks), canB = !!(c.can && c.can.board);
+  const subs = [['findings', 'Audit findings']].concat(canC ? [['clocks', 'Contract clocks']] : []).concat(canB ? [['board', 'Project board']] : []);
+  let sub = STATE.ctlSub || 'findings';
+  if (!subs.some(s => s[0] === sub)) sub = 'findings';
+  const q = STATE.search || '';
+  const match = o => !q || JSON.stringify(o).toLowerCase().includes(q);
+  let body = '';
+  if (sub === 'findings') {
+    const all = c.findings || [];
+    const open = all.filter(f => f.Status === 'Open');
+    const discs = ['All', ...new Set(open.map(f => f.Discipline).filter(Boolean))];
+    const disc = discs.includes(STATE.ctlDisc) ? STATE.ctlDisc : 'All';
+    const showCleared = !!STATE.ctlCleared;
+    const list = all.filter(f => (showCleared || f.Status === 'Open') && (disc === 'All' || f.Discipline === disc) && match(f));
+    const nHigh = open.filter(f => f.Severity === 'High').length;
+    body = `
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Audit findings (${open.length} open, ${nHigh} high)</h2>
+          <p class="text-xs txt-muted">Checked on every sync from the site record, QA/QC register, Rev.2 baseline, quotations, Letter Log and deliverable tracker. A finding clears by itself when its cause is fixed in the source.${c.builtDay ? ' Last built ' + esc(c.builtDay) + '.' : ''}</p></div>
+        ${chipRow_(discs.map(d => [d, d === 'All' ? 'All' : d + ' (' + open.filter(f => f.Discipline === d).length + ')']), disc, 'STATE.ctlDisc')}
+        <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${showCleared ? 'checked' : ''} onchange="STATE.ctlCleared=this.checked;render()"> Show cleared (last 14 days)</label>
+        ${list.length ? `<div class="space-y-1.5 max-h-[640px] overflow-y-auto pr-1">${list.slice(0, 300).map(f => `<div class="card-sub p-2.5 text-xs space-y-1 ${f.Status === 'Cleared' ? 'opacity-60' : ''}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0"><div class="font-bold line-clamp-2" title="${esc(f.Title)}">${esc(f.Title)}</div>
+              <div class="text-[11px] txt-muted">${esc(f.Discipline)} · ${esc(f.Ref)}${f.Due ? ' · due ' + esc(f.Due) : ''}</div></div>
+            ${f.Status === 'Cleared' ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass('closed')}">Cleared ${esc(f.ClearedOn || '')}</span>` : sevBadge_(f.Severity)}
+          </div>
+          <div>${esc(f.Detail)}</div>
+          <div class="text-[11px] txt-muted">Source: ${esc(f.Evidence || '—')} · first seen ${esc(f.FirstSeen || '—')}</div>
+        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">${all.length ? 'Nothing matches.' : 'No findings yet, or the v7.5 sync has not run.'}</div>`}
+      </div>`;
+  } else if (sub === 'clocks') {
+    const all = c.clocks || [];
+    const kinds = [['All', 'All'], ['Live', 'Running'], ['Unverified', 'Clause not verified'], ['Closed', 'Closed']];
+    const kind = STATE.ctlKind || 'All';
+    const keep = r => kind === 'All' || (kind === 'Live' && /Overdue|Due soon|Open/.test(r.Status)) || (kind === 'Unverified' && r.Status === 'Clause not verified') || (kind === 'Closed' && r.Status === 'Closed');
+    const list = all.filter(r => keep(r) && match(r));
+    const clauses = c.clauses || [];
+    const contractCl = clauses.filter(x => !/^I-/.test(String(x.ClauseID || '')));
+    const nVer = contractCl.filter(x => /^(yes|y|true|verified)$/i.test(String(x.Verified || '').trim())).length;
+    body = `
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Contract clocks (${all.length})</h2>
+          <p class="text-xs txt-muted">Time windows from the contract, counted from each event. A clock runs only once its clause is marked Verified = Yes in the Contract_Clauses tab (${nVer} of ${contractCl.length} verified). Internal targets (review 14 days, resubmission 7 days) stay in the Submittal Clock. To add a clock, add a row in Contract_Clocks with Origin = Manual, a ClauseID and an EventDate.</p></div>
+        ${chipRow_(kinds, kind, 'STATE.ctlKind')}
+        ${list.length ? `<div class="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">${list.slice(0, 200).map(r => `<div class="card-sub p-2.5 text-xs space-y-1">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0"><div class="font-bold line-clamp-2" title="${esc(r.Event)}">${esc(r.Event)}</div>
+              <div class="text-[11px] txt-muted">Clause ${esc(r.Clause || r.ClauseID)} · ${esc(r.EventRef || '')} · ${esc(r.Origin || '')}</div></div>
+            ${clockBadge_(r.Status)}
+          </div>
+          <div>Event ${esc(r.EventDate || '—')} · window ${esc(r.Window || '—')} · due <b>${esc(r.DueDate || '—')}</b>${r.DaysLeft !== '' && r.Status !== 'Closed' ? ' (' + (num(r.DaysLeft) < 0 ? esc(-num(r.DaysLeft)) + ' days late' : esc(r.DaysLeft) + ' days left') + ')' : ''} · ${esc(r.Owner || '')}</div>
+          ${r.ClosedEvidence || r.Notes ? `<div class="text-[11px] txt-muted">${r.ClosedEvidence ? 'Closed by: ' + esc(r.ClosedEvidence) + ' · ' : ''}${esc(r.Notes || '')}</div>` : ''}
+        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">${all.length ? 'Nothing matches.' : 'No clocks yet, or the v7.5 sync has not run.'}</div>`}
+      </div>
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Clauses to verify</h2>
+          <p class="text-xs txt-muted">Taken from Volume 1 pages 1 to 79. Clauses from page 80 on (time, variations, payment, claims) are not in yet. Check each against the signed contract, then type Yes in the Verified column.</p></div>
+        ${clauses.length ? `<div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="txt-muted text-left"><th class="py-1 pr-2">Clause</th><th class="py-1 pr-2">Topic</th><th class="py-1 pr-2">Window</th><th class="py-1 pr-2">Source</th><th class="py-1">Verified</th></tr></thead><tbody>
+          ${clauses.map(x => `<tr class="border-t border-slate-500/20 align-top"><td class="py-1.5 pr-2 font-mono">${esc(x.Clause)}</td><td class="py-1.5 pr-2">${esc(x.Topic)}<div class="text-[11px] txt-muted">${esc(x.Trigger)}${x.Notes ? ' · ' + esc(x.Notes) : ''}</div></td><td class="py-1.5 pr-2 whitespace-nowrap">${esc(x.Window)} ${esc(x.Unit)}</td><td class="py-1.5 pr-2 whitespace-nowrap">${esc(x.Source)}</td><td class="py-1.5">${esc(x.Verified || 'Not yet')}${x.VerifiedBy ? ' · ' + esc(x.VerifiedBy) : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">The clause list appears after the v7.5 setup runs.</div>`}
+      </div>`;
+  } else {
+    const agenda = (c.agenda || []).filter(match);
+    const dec = (c.decisions || []).filter(match);
+    body = `
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Board agenda (${agenda.length})</h2>
+          <p class="text-xs txt-muted">Top issues for the project board, taken from high findings and contract clocks that are due or overdue. Each topic names the specialists who review it first; then the clash check, then one decision for the Construction Manager.</p></div>
+        ${agenda.length ? `<div class="space-y-1.5">${agenda.map(a => `<div class="card-sub p-2.5 text-xs space-y-1">
+          <div class="flex items-start justify-between gap-2"><div class="min-w-0 font-bold">${esc(a.Rank)}. ${esc(a.Topic)}</div>${sevBadge_(a.Severity)}</div>
+          <div>${esc(a.Why)}</div>
+          <div class="text-[11px] txt-muted">${esc(a.Discipline)} · reviewers: ${esc(a.Specialists)}${a.Refs ? ' · ' + esc(a.Refs) : ''}</div>
+        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No board topics now.</div>`}
+      </div>
+      <div class="card p-4 space-y-3">
+        <div><h2 class="font-extrabold text-base">Decision briefs (${dec.length})</h2>
+          <p class="text-xs txt-muted">Written by Claude after the specialist review and clash check. The decision stays with the Construction Manager.</p></div>
+        ${dec.length ? `<div class="space-y-2">${dec.map(d => `<div class="card-sub p-3 text-xs space-y-1.5">
+          <div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-bold">${esc(d.Topic)}</div><div class="text-[11px] txt-muted">${esc(d.Date)} · ${esc(d.DecisionAuthority || 'CM')}</div></div>
+            <span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${/^go$/i.test(d.Verdict) ? badgeClass('approved') : /hold|escalate/i.test(d.Verdict) ? badgeClass('high') : badgeClass('pending')}">${esc(d.Verdict || '—')}</span></div>
+          ${d.PD_Summary ? `<div class="font-semibold">${esc(d.PD_Summary)}</div>` : ''}
+          ${d.Specialists ? `<div><span class="txt-muted">Specialists:</span> ${esc(d.Specialists)}</div>` : ''}
+          ${d.Clashes ? `<div><span class="txt-muted">Clashes:</span> ${esc(d.Clashes)}</div>` : ''}
+          ${d.TradeOffs ? `<div><span class="txt-muted">Trade-offs:</span> ${esc(d.TradeOffs)}</div>` : ''}
+          ${d.ActionPlan ? `<div><span class="txt-muted">Action plan:</span> ${esc(d.ActionPlan)}</div>` : ''}
+          <div class="text-[11px] txt-muted">Evidence: ${esc(d.SourceEvidence || '—')} (${esc(d.EvidenceQuality || '—')}) · ${esc(d.VerificationStatus || '')} · reviewer ${esc(d.ResponsibleReviewer || '—')}</div>
+        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No decision briefs written yet.</div>`}
+      </div>`;
+  }
+  return `<div class="space-y-3">${chipRow_(subs, sub, 'STATE.ctlSub')}${body}</div>`;
 }
 
 function viewRecords() {
