@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="1206 Command" />
+  <meta name="apple-mobile-web-app-title" content="1206 - Dashboard" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <meta name="theme-color" content="#0b1120" />
-  <title>1206 Muttrah Square — Command Center v7.2</title>
+  <title>1206 - Dashboard</title>
   <!-- v7.1: everything below is served from this site (no CDNs). Chart.js loads only when a chart opens. -->
   <link rel="stylesheet" href="./styles.css" />
   <script src="./vendor/icons.js"></script>
@@ -60,7 +60,7 @@
     <img src="./icons/icon-192.png" alt="Muttrah Square" width="40" height="40" class="h-10 w-10 rounded-xl object-cover shadow-lg shrink-0" />
     <div>
       <div class="font-bold text-sm leading-tight">Muttrah Square</div>
-      <div class="text-[11px] txt-muted">Command Center v7.2</div>
+      <div class="text-[11px] txt-muted">1206 - Dashboard <span class="js-ver"></span></div>
     </div>
   </div>
   <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
@@ -87,7 +87,7 @@
     <div class="px-3 lg:px-6 py-2.5 flex flex-wrap items-center gap-2">
       <div class="flex items-center gap-2 lg:hidden mr-auto">
         <img src="./icons/icon-192.png" alt="Muttrah Square" width="32" height="32" class="h-8 w-8 rounded-lg object-cover shrink-0" />
-        <span class="font-bold text-sm">Muttrah Sq <span class="text-[10px] text-blue-400 font-semibold">v7.2</span></span>
+        <span class="font-bold text-sm">1206 - Dashboard <span class="js-ver text-[10px] text-blue-400 font-semibold"></span></span>
       </div>
 
       <!-- Date Controls -->
@@ -111,6 +111,9 @@
         </button>
         <button onclick="copyExecutiveBrief()" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500" title="Copy WhatsApp / PD Brief">
           <i data-lucide="clipboard-copy" class="w-3.5 h-3.5 text-emerald-400"></i><span class="hidden xl:inline">Copy Brief</span>
+        </button>
+        <button onclick="alertsButtonTap()" id="alertsBtn" class="hidden btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500" title="Phone alerts on this device">
+          <i data-lucide="bell-off" id="alertsIcon" class="w-3.5 h-3.5 txt-muted"></i><span id="alertsLbl">Alerts: Off</span>
         </button>
         <button onclick="toggleTheme()" id="themeBtn" class="btn-touch px-2.5 rounded-xl card-sub flex items-center gap-1 text-xs font-semibold" title="Toggle Dark / Sunlight Mode">
           <i data-lucide="sun" class="w-4 h-4 text-amber-400"></i>
@@ -203,7 +206,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.2.1'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.3.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -606,6 +609,7 @@ function renderNav() {
 /* v7: tabs the signed-in role may open (the server also strips the data) */
 function visibleTabs() {
   if (!ME || !Array.isArray(ME.allowedTabs)) return TABS;
+  if (ME.role === 'CM') return TABS; // v7.3: CM sees every tab
   return TABS.filter(t => ME.allowedTabs.includes(TAB_V7_NAME[t.id] || t.id));
 }
 
@@ -837,9 +841,9 @@ function viewToday() {
         </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No Work Record rows logged for ${esc(d)}. Tap ‹ to check the previous day.</div>`}
       </div>
 
-      <!-- Right Stack: Inbox + Manpower -->
+      <!-- Right Stack: Inbox (CM only) + Manpower -->
       <div class="space-y-4">
-        <div class="card p-4 space-y-2.5">
+        ${can('VIEW_CM_PRIVATE_INBOX') ? `<div class="card p-4 space-y-2.5">
           <div class="flex items-center justify-between">
             <h2 class="font-bold text-sm">WhatsApp & CollaNote Inbox</h2>
             <span class="text-[11px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 font-bold">${inboxOpen.length} new</span>
@@ -854,7 +858,7 @@ function viewToday() {
                 <button onclick="dismissInboxItem('${esc(x.ID)}')" class="px-3 py-1.5 rounded-lg card-sub hover:border-rose-400 txt-muted text-xs font-semibold">Dismiss</button>
               </div>
             </div>`).join('') : '<div class="text-xs txt-muted p-3 card-sub">Inbox clear — all highlights triaged!</div>'}
-        </div>
+        </div>` : ''}
 
         <div class="card p-4 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -2486,13 +2490,41 @@ async function getAlertToken() {
   const reg = await navigator.serviceWorker.ready;
   return firebase.messaging().getToken({ vapidKey: pc.vapidKey, serviceWorkerRegistration: reg });
 }
+/* v7.3: header button. States: Enabled (token registered), Allowed (permission
+   given, server alert keys not set yet), Blocked, Off. The tap calls
+   Notification.requestPermission() first, so iOS and Edge treat it as a user gesture. */
+const LS_PUSHWANT = 'p1206_push_want_v73';
+function alertsState() {
+  if (!pushSupported()) return 'unsupported';
+  if (Notification.permission === 'denied') return 'blocked';
+  if (alertsOn()) return 'on';
+  if (Notification.permission === 'granted' && localStorage.getItem(LS_PUSHWANT)) return 'allowed';
+  return 'off';
+}
+function updateAlertsButton() {
+  const b = document.getElementById('alertsBtn');
+  if (!b) return;
+  b.classList.toggle('hidden', !isReady());
+  const st = alertsState();
+  const lbl = { on: 'Alerts: Enabled', allowed: 'Alerts: Allowed', blocked: 'Alerts: Blocked', unsupported: 'Alerts: Off', off: 'Alerts: Off' }[st];
+  const l = document.getElementById('alertsLbl'); if (l) l.textContent = lbl;
+  const ic = document.getElementById('alertsIcon');
+  if (ic) { ic.setAttribute('data-lucide', st === 'off' || st === 'blocked' || st === 'unsupported' ? 'bell-off' : 'bell'); ic.setAttribute('class', 'w-3.5 h-3.5 ' + (st === 'on' ? 'text-emerald-400' : st === 'allowed' ? 'text-amber-400' : 'txt-muted')); }
+  b.title = st === 'allowed' ? 'Alerts are allowed on this device and start once the server alert keys are set' : 'Phone alerts on this device';
+  if (window.lucide) lucide.createIcons();
+}
+function alertsButtonTap() {
+  if (alertsState() === 'on') { if (confirm('Turn off alerts on this device?')) disableAlerts(); return; }
+  enableAlerts();
+}
 async function enableAlerts() {
   if (!isReady()) return toast('Sign in first.', true);
   const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
-  if (!pushSupported() || (apple && !isStandalone())) return toast(apple ? 'On iPhone and iPad, open the Home Screen app to turn on alerts.' : 'This browser cannot show alerts.', true);
-  if (!pushCfg().ready) return toast('Alerts are not set up on the server yet.', true);
+  if (!pushSupported() || (apple && !isStandalone())) return toast(apple ? 'On iPhone and iPad, add the app to the Home Screen and open it from there to turn on alerts.' : 'This browser cannot show alerts.', true);
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') return toast('Alerts are blocked for this app. Allow them in Settings > Notifications.', true);
+  if (perm !== 'granted') { updateAlertsButton(); return toast('Alerts are blocked for this app. Allow them in Settings > Notifications.', true); }
+  localStorage.setItem(LS_PUSHWANT, '1');
+  if (!pushCfg().ready) { updateAlertsButton(); return toast('Alerts are allowed on this device. They start once the server alert keys are set.'); }
   try {
     const token = await getAlertToken();
     if (!token) throw new Error('No alert token was issued.');
@@ -2501,6 +2533,7 @@ async function enableAlerts() {
     toast('Alerts are on for this device.');
     render();
   } catch (e) { toast('Could not turn on alerts: ' + e.message, true); }
+  updateAlertsButton();
 }
 async function disableAlerts(silent) {
   const token = localStorage.getItem(LS_PUSHTOK);
@@ -2508,16 +2541,22 @@ async function disableAlerts(silent) {
   try { await apiCall('registerPushToken', { token, active: false }); } catch (e) {}
   try { await loadMessaging(); await firebase.messaging().deleteToken(); } catch (e) {}
   localStorage.removeItem(LS_PUSHTOK);
+  localStorage.removeItem(LS_PUSHWANT);
+  updateAlertsButton();
   if (!silent) { toast('Alerts are off for this device.'); render(); }
 }
 let ALERT_TOKEN_CHECKED = false;
 async function refreshAlertToken() { // the token can change; register the new one once per session
-  if (ALERT_TOKEN_CHECKED || !alertsOn() || !pushCfg().ready) return;
+  if (ALERT_TOKEN_CHECKED || !pushCfg().ready || !pushSupported() || Notification.permission !== 'granted') return;
+  const had = localStorage.getItem(LS_PUSHTOK);
+  if (!had && !localStorage.getItem(LS_PUSHWANT)) return; // never asked on this device
   ALERT_TOKEN_CHECKED = true;
   try {
     const t = await getAlertToken();
-    if (t && t !== localStorage.getItem(LS_PUSHTOK)) { await apiCall('registerPushToken', { token: t, deviceLabel: deviceLabel(), active: true }); localStorage.setItem(LS_PUSHTOK, t); }
+    // v7.3: an Allowed device registers by itself once the server keys are set
+    if (t && t !== had) { await apiCall('registerPushToken', { token: t, deviceLabel: deviceLabel(), active: true }); localStorage.setItem(LS_PUSHTOK, t); }
   } catch (e) {}
+  updateAlertsButton();
 }
 
 
@@ -3064,6 +3103,8 @@ function applyRoleUi() {
   const cb = document.getElementById('commBtn');
   if (cb) cb.classList.toggle('hidden', !!ME && !can('VIEW_COMMERCIAL'));
   if (ME && !can('VIEW_COMMERCIAL')) STATE.commercial = false;
+  document.querySelectorAll('.js-ver').forEach(el => { el.textContent = 'v' + PAGE_VERSION; });
+  updateAlertsButton();
 }
 
 async function signInV7() {
