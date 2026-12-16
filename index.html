@@ -206,7 +206,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.7.1'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.7.2'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -1923,7 +1923,7 @@ function viewControl() {
       </div>
       <div class="card p-4 space-y-3">
         <div><h2 class="font-extrabold text-base">Decision briefs (${dec.length})</h2>
-          <p class="text-xs txt-muted">Written by Claude after the specialist review and clash check. The decision stays with the Construction Manager.</p></div>
+          <p class="text-xs txt-muted">Prepared after the specialist review and clash check. The decision stays with the Construction Manager.</p></div>
         ${dec.length ? `<div class="space-y-2">${dec.map(d => `<div class="card-sub p-3 text-xs space-y-1.5">
           <div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-bold">${esc(d.Topic)}</div><div class="text-[11px] txt-muted">${esc(d.Date)} · ${esc(d.DecisionAuthority || 'CM')}</div></div>
             <span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${/^go$/i.test(d.Verdict) ? badgeClass('approved') : /hold|escalate/i.test(d.Verdict) ? badgeClass('high') : badgeClass('pending')}">${esc(d.Verdict || '—')}</span></div>
@@ -3448,7 +3448,7 @@ function insightsBlock(d) {
   if (STATE.search) list = list.filter(x => JSON.stringify(x).toLowerCase().includes(STATE.search));
   return `<div class="card p-4 space-y-3">
     <div class="flex items-center justify-between gap-2">
-      <h3 class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="sparkles" class="w-4 h-4 text-violet-400"></i> Insights</h3>
+      <h3 class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="activity" class="w-4 h-4 text-violet-400"></i> Insights</h3>
       <span class="text-[11px] txt-muted">${isDayList ? 'For this day' : 'Latest'} · suggestions only</span>
     </div>
     ${list.map(x => `<div class="card-sub rounded-xl p-3 space-y-1">
@@ -3460,8 +3460,8 @@ function insightsBlock(d) {
       </div>
       <div class="text-sm leading-snug">${esc(x.Finding)}</div>
       ${x.Suggestion ? `<div class="text-xs text-amber-400">Suggestion: ${esc(x.Suggestion)}</div>` : ''}
-      ${x.Source ? `<div class="text-[11px] txt-muted">From: ${esc(x.Source)}</div>` : ''}
-    </div>`).join('') || '<div class="text-xs txt-muted">No insights yet. They appear after the hourly sync in working hours once GEMINI_API_KEY is set.</div>'}
+      ${noToolName_(x.Source) ? `<div class="text-[11px] txt-muted">From: ${esc(x.Source)}</div>` : ''}
+    </div>`).join('') || '<div class="text-xs txt-muted">No insights yet. They appear after the hourly sync in working hours.</div>'}
   </div>`;
 }
 
@@ -3517,9 +3517,11 @@ function viewMyDay() {
   return `<div class="space-y-4">${head}${briefBlock()}${tiles}${watchBlock_()}${lists}${ws}</div>`;
 }
 
-/* ---------- v7.6 Watch: automatic checks and Gemini findings, double-checked before the team sees them ---------- */
+/* ---------- v7.6 Watch: findings, double-checked before the team sees them. v7.7.2: no source or tool labels on the page ---------- */
 const WATCH_SUBS = [['verify', 'To verify'], ['conflict', 'Conflict'], ['verified', 'Verified']];
 function insVerdict_(x) { return String(x.Verification || '').trim() || 'To verify'; }
+const TOOL_NAME_RE_ = /\b(gemini|claude|chatgpt|openai|copilot|zapier|ai)\b/i;
+function noToolName_(v) { const t = String(v || ''); return TOOL_NAME_RE_.test(t) ? '' : t; }
 function watchBlock_() {
   const all = (DB.insights || []).filter(x => !/^Cleared$/i.test(String(x.Status || '')) && insVerdict_(x) !== 'Dismissed');
   const cm = !ME || can('VIEW_CM_PRIVATE_INBOX');
@@ -3535,15 +3537,14 @@ function watchBlock_() {
   const list = groups[sub].filter(match).slice(0, 40);
   const row = x => `<div class="card-sub rounded-xl p-3 space-y-1">
       <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span class="px-1.5 py-0.5 rounded-md font-semibold ${x.CheckType === 'Auto' ? 'bg-blue-500/15 text-blue-400' : 'bg-violet-500/15 text-violet-400'}">${esc(x.CheckType === 'Auto' ? 'Auto check' : 'Gemini')}</span>
         <span class="font-semibold">${esc(x.Topic || '')}</span>
         ${x.LinkedRef ? `<span class="font-mono text-blue-400 break-all">${esc(x.LinkedRef)}</span>` : ''}
         <span class="txt-muted">· ${esc(x.Date || '')}</span>
       </div>
       <div class="text-sm leading-snug">${esc(x.Finding || '')}</div>
       ${x.Suggestion ? `<div class="text-xs text-amber-400">Suggestion: ${esc(x.Suggestion)}</div>` : ''}
-      ${x.VerifiedBy || x.VerifyNote ? `<div class="text-[11px] txt-muted">${esc(insVerdict_(x))}${x.VerifiedBy ? ' by ' + esc(x.VerifiedBy) : ''}${x.VerifiedAt ? ' · ' + esc(x.VerifiedAt) : ''}${x.VerifyNote ? ' · ' + esc(x.VerifyNote) : ''}</div>` : ''}
-      ${x.Source ? `<div class="text-[11px] txt-muted">From: ${esc(x.Source)}</div>` : ''}
+      ${noToolName_(x.VerifiedBy) || noToolName_(x.VerifyNote) ? `<div class="text-[11px] txt-muted">${esc(insVerdict_(x))}${noToolName_(x.VerifiedBy) ? ' by ' + esc(x.VerifiedBy) : ''}${x.VerifiedAt ? ' · ' + esc(x.VerifiedAt) : ''}${noToolName_(x.VerifyNote) ? ' · ' + esc(x.VerifyNote) : ''}</div>` : ''}
+      ${noToolName_(x.Source) ? `<div class="text-[11px] txt-muted">From: ${esc(x.Source)}</div>` : ''}
       ${canVerify && x.Key ? `<div class="flex flex-wrap gap-1.5 pt-1">
         ${insVerdict_(x) !== 'Verified' ? `<button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Verified')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Verified</button>` : ''}
         ${insVerdict_(x) !== 'Conflict' ? `<button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Conflict')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Conflict</button>` : ''}
@@ -3553,7 +3554,7 @@ function watchBlock_() {
   return `<div class="card p-4 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="radar" class="w-4 h-4 text-violet-400"></i> Watch</h3>
-      <span class="text-[11px] txt-muted">${cm ? 'Automatic checks and Gemini findings. The team sees a row only once it is Verified.' : 'Checked findings for your work.'}</span>
+      <span class="text-[11px] txt-muted">${cm ? 'Findings to check. The team sees a row only once it is Verified.' : 'Checked findings for your work.'}</span>
     </div>
     ${cm ? chipRow_(WATCH_SUBS.map(([k, l]) => [k, `${l} (${groups[k].length})`]), sub, 'STATE.watchSub') : ''}
     ${list.map(row).join('') || `<div class="text-xs txt-muted">${sub === 'verify' ? 'Nothing waiting for a check.' : 'Nothing here.'}</div>`}
