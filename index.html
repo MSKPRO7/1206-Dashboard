@@ -206,7 +206,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.7.2'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.7.3'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -1667,18 +1667,19 @@ function viewProcQuotes_() {
         </button>`).join('')}
       </div>
       <div class="hidden md:block overflow-x-auto">
-        <table class="w-full text-xs">
+        <table class="w-full text-xs table-fixed">
+          <colgroup><col style="width:10%"><col style="width:18%"><col style="width:15%"><col style="width:16%"><col style="width:16%"><col style="width:25%"></colgroup>
           <thead><tr class="border-b bdr txt-muted text-left">
             <th class="py-2 pr-3">Ref</th><th class="py-2 pr-3">Item</th><th class="py-2 pr-3">Stage</th><th class="py-2 pr-3">Quotes</th><th class="py-2 pr-3">Lowest</th><th class="py-2 pr-3">Next step</th>
           </tr></thead>
           <tbody class="divide-y bdr">
-            ${reqs.map(x => `<tr onclick="STATE.procQRef=${JSON.stringify(x.Ref).replace(/"/g,'&quot;')};render()" class="cursor-pointer ${x.Ref===sel?'bg-blue-500/10':''} ${isCivil_(x)?'':'opacity-70'}">
-              <td class="py-2 pr-3 font-mono font-bold whitespace-nowrap">${esc(x.Ref)}${isCivil_(x)?'':' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold">NON-CIVIL</span>'}</td>
-              <td class="py-2 pr-3 font-semibold">${esc(x.Item)}<div class="text-[10px] txt-muted">${esc(x.Type)} · ${esc(x.Discipline)}${x.TrackerRef ? ' · tracker ' + esc(x.TrackerRef) + (x.TrackerAging ? ' (' + esc(x.TrackerAging) + 'd)' : '') : ''}</div></td>
-              <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${badgeClass(x.MailStage || x.TrackerStage)}">${esc(x.MailStage || x.TrackerStage || '—')}</span></td>
-              <td class="py-2 pr-3 whitespace-nowrap">${esc(x.Quotes || '0')}<div class="text-[10px] txt-muted">${esc(x.Vendors)}</div></td>
-              <td class="py-2 pr-3 whitespace-nowrap font-semibold">${esc(x.Lowest || '—')}</td>
-              <td class="py-2 pr-3 max-w-xs">${esc(x.NextStep)}${x.Notes ? `<div class="text-[10px] txt-muted">${esc(x.Notes)}</div>` : ''}</td>
+            ${reqs.map(x => `<tr onclick="STATE.procQRef=${JSON.stringify(x.Ref).replace(/"/g,'&quot;')};render()" class="align-top cursor-pointer ${x.Ref===sel?'bg-blue-500/10':''} ${isCivil_(x)?'':'opacity-70'}">
+              <td class="py-2 pr-3 font-mono font-bold break-all">${esc(x.Ref)}${isCivil_(x)?'':' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold">NON-CIVIL</span>'}</td>
+              <td class="py-2 pr-3 font-semibold"><div class="line-clamp-2" title="${esc(x.Item)}">${esc(x.Item)}</div><div class="text-[10px] txt-muted font-normal line-clamp-2">${esc(x.Type)} · ${esc(x.Discipline)}${x.TrackerRef ? ' · tracker ' + esc(x.TrackerRef) + (x.TrackerAging ? ' (' + esc(x.TrackerAging) + 'd)' : '') : ''}</div></td>
+              <td class="py-2 pr-3"><span class="inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold leading-snug line-clamp-3 ${badgeClass(x.MailStage || x.TrackerStage)}" title="${esc(x.MailStage || x.TrackerStage || '')}">${esc(x.MailStage || x.TrackerStage || '—')}</span></td>
+              <td class="py-2 pr-3">${esc(x.Quotes || '0')}<div class="text-[10px] txt-muted line-clamp-2" title="${esc(x.Vendors)}">${esc(x.Vendors)}</div></td>
+              <td class="py-2 pr-3 font-semibold"><div class="line-clamp-3" title="${esc(x.Lowest || '')}">${esc(x.Lowest || '—')}</div></td>
+              <td class="py-2 pr-3"><div class="line-clamp-3" title="${esc(x.NextStep)}">${esc(x.NextStep)}</div>${x.Notes ? `<div class="text-[10px] txt-muted line-clamp-2" title="${esc(x.Notes)}">${esc(x.Notes)}</div>` : ''}</td>
             </tr>`).join('')}
           </tbody>
         </table>
