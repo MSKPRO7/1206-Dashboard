@@ -206,8 +206,8 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.7.0'; // keep equal to VERSION in sw.js (CI checks it)
-const TAB_V7_NAME = { myday: 'brief', followups: 'tasks' }; // page tab -> v7 role tab name
+const PAGE_VERSION = '7.7.1'; // keep equal to VERSION in sw.js (CI checks it)
+const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
 let CFG = JSON.parse(localStorage.getItem(LS_CFG) || '{"url":""}');
@@ -303,7 +303,8 @@ const VIEW_NEEDS = {
   schedule: ['scheduleLookahead', 'scheduleSCurve', 'scheduleWbs', 'baseline'],
   procurement: ['scheduleLookahead', 'procQuotes', 'procComply'],
   engineering: ['deliverableTracker', 'trackerCurves', 'submittalMatrix', 'pqd'],
-  records: ['letterLog', 'pettyCash', 'registerIndex', 'sheetIndex'],
+  records: ['letterLog', 'registerIndex', 'sheetIndex'],
+  expenses: ['pettyCash'],
   control: ['control'],
   hse: ['hse'],
   drawer: ['activities', 'gate', 'scheduleLookahead']
@@ -376,6 +377,7 @@ const TABS = [
   { id: 'followups', label: 'Follow-ups', short: 'Tasks', icon: 'check-square' },
   { id: 'meetings', label: 'Meetings', short: 'Meetings', icon: 'calendar' },
   { id: 'records', label: 'Letters & Logs', short: 'Logs', icon: 'folder-open' },
+  { id: 'expenses', label: 'Expenses', short: 'Expenses', icon: 'wallet' },
   { id: 'control', label: 'Audit & Board', short: 'Audit', icon: 'landmark' },
   { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' }
 ];
@@ -627,9 +629,11 @@ function renderNav() {
 
 /* v7: tabs the signed-in role may open (the server also strips the data) */
 function visibleTabs() {
-  if (!ME || !Array.isArray(ME.allowedTabs)) return TABS;
-  if (ME.role === 'CM') return TABS; // v7.3: CM sees every tab
-  return TABS.filter(t => ME.allowedTabs.includes(TAB_V7_NAME[t.id] || t.id));
+  // v7.7.1: Expenses (petty cash) only for VIEW_PETTY_CASH: CM, PD, GM, Contracts, Planning, QS
+  const pc = t => t.id !== 'expenses' || can('VIEW_PETTY_CASH');
+  if (!ME || !Array.isArray(ME.allowedTabs)) return TABS.filter(pc);
+  if (ME.role === 'CM') return TABS.filter(pc); // v7.3: CM sees every tab
+  return TABS.filter(t => pc(t) && ME.allowedTabs.includes(TAB_V7_NAME[t.id] || t.id));
 }
 
 function setTab(id, subTab) {
@@ -679,6 +683,7 @@ function render() {
   else if (STATE.tab === 'interfaces') root.innerHTML = viewInterfaces();
   else if (STATE.tab === 'meetings') root.innerHTML = viewMeetings();
   else if (STATE.tab === 'records') root.innerHTML = viewRecords();
+  else if (STATE.tab === 'expenses') root.innerHTML = viewExpenses();
   else if (STATE.tab === 'control') root.innerHTML = viewControl();
   else if (STATE.tab === 'hse') root.innerHTML = viewHse();
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
@@ -1024,7 +1029,7 @@ function wsRow_(key, r) {
   if (key === 'procurement') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.id)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.status)}${r.requiredBy ? ' · needed ' + esc(r.requiredBy) : ''}</div></div><span class="shrink-0 text-[11px] font-bold ${/overdue/i.test(r.bucket) ? 'text-rose-400' : 'text-amber-400'}">${esc(r.bucket)}</span></div>`;
   return `<div class="text-xs">${t}</div>`;
 }
-const WS_GOTO = { tasks: 'followups', lookahead: 'schedule', notReady: 'schedule', withUs: 'engineering', clock: 'engineering', letters: 'records', procurement: 'procurement', pettyCash: 'records' };
+const WS_GOTO = { tasks: 'followups', lookahead: 'schedule', notReady: 'schedule', withUs: 'engineering', clock: 'engineering', letters: 'records', procurement: 'procurement', pettyCash: 'expenses' };
 function workspaceBlock_() {
   const w = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
   loadWorkspace_();
@@ -1935,8 +1940,7 @@ function viewControl() {
 }
 
 function viewRecords() {
-  const canPC = can('VIEW_PETTY_CASH');
-  const subs = [['letters', 'Letters'], ['registers', 'Registers'], ['sheets', 'Sheets']].concat(canPC ? [['petty', 'Petty Cash']] : []);
+  const subs = [['letters', 'Letters'], ['registers', 'Registers'], ['sheets', 'Sheets']]; // v7.7.1: Petty Cash moved to its own Expenses tab
   let sub = STATE.recSub || 'letters';
   if (!subs.some(s => s[0] === sub)) sub = 'letters';
   const q = STATE.search || '';
@@ -1986,36 +1990,66 @@ function viewRecords() {
             <div class="text-[11px] line-clamp-2">${fieldsLine_(r.Fields)} ${openLink_(r.Link)}</div>
           </div>`).join('')}</div></div>` : ''}
       </div>`;
-  } else if (sub === 'sheets') {
-    body = viewSheetIndex_(q);
   } else {
-    const all = DB.pettyCash || [];
-    const list = all.filter(p => !q || JSON.stringify(p).toLowerCase().includes(q));
-    const sum = arr => arr.reduce((s, p) => s + num(p.AmountRO), 0);
-    const unpaid = all.filter(p => p.PaymentStatus && !/paid|settled|done/i.test(p.PaymentStatus));
-    const byType = {};
-    all.forEach(p => { const t = p.Type || 'Other'; byType[t] = (byType[t] || 0) + num(p.AmountRO); });
-    body = `
-      <div class="card p-4 space-y-3">
-        <div><h2 class="font-extrabold text-base">Petty Cash (${all.length} bills)</h2>
-          <p class="text-xs txt-muted">From the store expenses file in the Team Drive. Shown to CM, PD, GM, Contracts, Planning and QS only.</p></div>
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-          <div class="card-sub p-2.5"><div class="txt-muted">Total</div><div class="text-base font-extrabold">${sum(all).toFixed(3)} RO</div></div>
-          <div class="card-sub p-2.5"><div class="txt-muted">Not marked paid</div><div class="text-base font-extrabold ${unpaid.length ? 'text-amber-400' : ''}">${unpaid.length} · ${sum(unpaid).toFixed(3)} RO</div></div>
-          ${Object.keys(byType).slice(0, 2).map(t => `<div class="card-sub p-2.5"><div class="txt-muted truncate">${esc(t)}</div><div class="text-base font-extrabold">${byType[t].toFixed(3)} RO</div></div>`).join('')}
-        </div>
-        ${list.length ? `<div class="space-y-1.5 max-h-[560px] overflow-y-auto pr-1">${list.slice().reverse().slice(0, 300).map(p => `<div class="card-sub p-2.5 text-xs flex items-start justify-between gap-2">
-          <div class="min-w-0"><div class="font-semibold line-clamp-2" title="${esc(p.Particulars)}">${esc(p.Particulars || '—')}</div>
-            <div class="text-[11px] txt-muted">${esc(p.BillDate || '')} · ${esc(p.Type || '')}${p.Person ? ' · ' + esc(p.Person) : ''}${p.VoucherNo ? ' · voucher ' + esc(p.VoucherNo) : ''}</div></div>
-          <div class="text-right shrink-0"><div class="font-bold">${num(p.AmountRO).toFixed(3)}</div><div class="text-[10px] ${p.PaymentStatus && !/paid|settled|done/i.test(p.PaymentStatus) ? 'text-amber-400' : 'txt-muted'}">${esc(p.PaymentStatus || '')}</div></div>
-        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No petty cash rows yet. They appear after the first v7.3.1 sync.</div>`}
-      </div>`;
+    body = viewSheetIndex_(q);
   }
   return `
     <div><h1 class="text-xl lg:text-2xl font-extrabold">Letters & Logs</h1>
       <p class="text-xs txt-muted">Team Drive registers in one place. Search works on every list.</p></div>
     ${chipRow_(subs, sub, 'STATE.recSub')}
     ${body}`;
+}
+
+/* v7.7.1: Expenses tab (petty cash from the store Expenses file). Server strips pettyCash without VIEW_PETTY_CASH. */
+const PC_PAID_RE_ = /paid|settled|done|closed/i;
+function pcMonth_(d) { const m = String(d || '').match(/^(\d{4})-(\d{2})/); return m ? m[1] + '-' + m[2] : 'No date'; }
+function viewExpenses() {
+  if (!can('VIEW_PETTY_CASH') && ME) return `<div class="card p-6 text-center text-xs txt-muted">Expenses are shown to CM, PD, GM, Contracts, Planning and QS only.</div>`;
+  const all = DB.pettyCash || [];
+  const q = STATE.search || '';
+  const sum = arr => arr.reduce((s, p) => s + num(p.AmountRO), 0);
+  const isPaid = p => PC_PAID_RE_.test(String(p.PaymentStatus || ''));
+  const unpaid = all.filter(p => !isPaid(p));
+  const months = [...new Set(all.map(p => pcMonth_(p.BillDate)))].sort().reverse();
+  const thisMonth = months.find(m => m !== 'No date') || '';
+  const types = [...new Set(all.map(p => p.Type || 'Other'))].sort();
+  const st = STATE.pcStatus || 'unpaid';
+  const mon = STATE.pcMonth || 'All';
+  const typ = STATE.pcType || 'All';
+  const list = all.filter(p => (st === 'all' || (st === 'unpaid' ? !isPaid(p) : isPaid(p)))
+    && (mon === 'All' || pcMonth_(p.BillDate) === mon) && (typ === 'All' || (p.Type || 'Other') === typ)
+    && (!q || JSON.stringify(p).toLowerCase().includes(q)))
+    .sort((a, b) => String(b.BillDate || '').localeCompare(String(a.BillDate || '')));
+  const groups = {};
+  list.forEach(p => { const m = pcMonth_(p.BillDate); (groups[m] = groups[m] || []).push(p); });
+  const byType = {};
+  list.forEach(p => { const t = p.Type || 'Other'; byType[t] = (byType[t] || 0) + num(p.AmountRO); });
+  const typeTop = Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const tile = (label, val, cls) => `<div class="card-sub p-2.5"><div class="txt-muted truncate">${esc(label)}</div><div class="text-base font-extrabold ${cls || ''}">${val}</div></div>`;
+  return `
+    <div><h1 class="text-xl lg:text-2xl font-extrabold">Expenses</h1>
+      <p class="text-xs txt-muted">Petty cash bills from the 1206 store Expenses file in the Team Drive. Shown to CM, PD, GM, Contracts, Planning and QS only.</p></div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+      ${tile('All bills', all.length + ' · ' + sum(all).toFixed(3) + ' RO')}
+      ${tile('Not marked paid', unpaid.length + ' · ' + sum(unpaid).toFixed(3) + ' RO', unpaid.length ? 'text-amber-400' : '')}
+      ${tile('Latest month ' + (thisMonth || ''), sum(all.filter(p => pcMonth_(p.BillDate) === thisMonth)).toFixed(3) + ' RO')}
+      ${tile('Shown below', list.length + ' · ' + sum(list).toFixed(3) + ' RO')}
+    </div>
+    <div class="card p-4 space-y-3">
+      ${chipRow_([['unpaid', 'Not paid (' + unpaid.length + ')'], ['paid', 'Paid'], ['all', 'All']], st, 'STATE.pcStatus')}
+      ${chipRow_([['All', 'All months']].concat(months.slice(0, 8).map(m => [m, m])), mon, 'STATE.pcMonth')}
+      ${types.length > 1 ? chipRow_([['All', 'All types']].concat(types.map(t => [t, t])), typ, 'STATE.pcType') : ''}
+      ${typeTop.length ? `<div class="flex flex-wrap gap-1.5 text-[11px]">${typeTop.map(([t, v]) => `<span class="px-2 py-1 rounded-lg card-sub"><span class="txt-muted">${esc(t)}</span> <b>${v.toFixed(3)}</b></span>`).join('')}</div>` : ''}
+      ${list.length ? `<div class="space-y-3 max-h-[640px] overflow-y-auto pr-1">${Object.keys(groups).sort().reverse().map(m => `<div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-bold txt-muted px-1"><span>${esc(m)}</span><span>${groups[m].length} bills · ${sum(groups[m]).toFixed(3)} RO</span></div>
+        ${groups[m].slice(0, 300).map(p => `<div class="card-sub p-2.5 text-xs flex items-start justify-between gap-2 border-l-4 ${isPaid(p) ? 'border-emerald-500/60' : 'border-amber-500/70'}">
+          <div class="min-w-0"><div class="font-semibold line-clamp-2" title="${esc(p.Particulars)}">${esc(p.Particulars || '—')}</div>
+            <div class="text-[11px] txt-muted">${esc(p.BillDate || '')} · ${esc(p.Type || 'Other')}${p.Person ? ' · ' + esc(p.Person) : ''}${p.VoucherNo ? ' · voucher ' + esc(p.VoucherNo) : ''}${p.PaymentRef ? ' · ref ' + esc(p.PaymentRef) : ''}</div>
+            ${p.Remarks ? `<div class="text-[11px] txt-muted line-clamp-1">${esc(p.Remarks)}</div>` : ''}</div>
+          <div class="text-right shrink-0"><div class="font-bold">${num(p.AmountRO).toFixed(3)}</div><div class="text-[10px] ${isPaid(p) ? 'txt-muted' : 'text-amber-400'}">${esc(p.PaymentStatus || 'No status')}</div></div>
+        </div>`).join('')}</div>`).join('')}</div>`
+        : `<div class="p-6 text-center text-xs txt-muted card-sub">${all.length ? 'No bills match these filters.' : 'No petty cash rows yet. They appear after the next sync.'}</div>`}
+    </div>`;
 }
 
 function viewMomCheck_() {
