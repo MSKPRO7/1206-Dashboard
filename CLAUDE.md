@@ -1,16 +1,14 @@
-# P-1206 Muttrah Square — 1206-Dashboard (web app page)
+# Project 1206 — Muttrah Square Dashboard (MAINTENANCE MODE)
 
-The PWA page for the 1206 Site Dashboard (Al Hajiry Trading Co. LLC). Backend and the full rule list: `MSKPRO7/GoogleScript` `CLAUDE.md`.
 
-## Hard rules
-- **Read-only source ingestion:** the page never writes to source files in OneDrive or Google Drive; it reads and writes the Sheet "1206 Site Dashboard" through the Apps Script API only.
-- **Zero AI branding:** never show Gemini, Claude, OpenCode or any AI label, icon or tool name in the UI or System Map nodes.
-- **No scheduled external routines:** hourly Apps Script triggers sync the Sheet; agent work is on demand only.
-- **Mail_Tag_Rules** in the Sheet is never overwritten; no `Action` or `Follow up` rows are added.
-- **Strict privacy (CM only):** `CM_Private_Brief`, `PrivateToCM = Yes` rows, `ToDo` and `CollaNote` items and the System Monitor tab never appear in team-facing views.
-- **No secrets in code:** no keys, tokens or PINs in this repo. No CDN scripts (CI checks it).
-- Keep `PAGE_VERSION` in `index.html` equal to `VERSION` in `sw.js`, and run `npm run build:css` after changing classes (CI checks both).
+**Status:** COMPLETE & FROZEN as of v7.9.1 (17 Dec 2026). Do NOT propose refactors, new features, or architecture changes. Only fix explicitly reported bugs with minimal diffs.
 
-## Live baseline (17 Dec 2026)
-- 1206-Dashboard PRs #14–#18 and GoogleScript PRs #14–#19 merged and live (page v7.8.0): Expenses, PQD view, Quotations row-height fix, grouped multi-revision submittals accordion (`revAccordion_`).
-- v7.9.0 (this PR): CM-only System Monitor tab (`viewSystem`).
+
+## Non-Negotiable Rules
+1. **Read-Only Source Ingestion:** The backend reads ONLY Google Shared Drive (`1206 - Team Drive`) into `1206 Site Dashboard`. Never modify source files. The dashboard does NOT read OneDrive.
+2. **Zero AI Branding:** Never display Gemini, Claude, OpenCode, or AI labels/icons anywhere in the UI, System Monitor nodes, or Sheet outputs.
+3. **No Scheduled External Routines:** All external AI routines are permanently deleted. Hourly Apps Script (`syncAll`) + 07:00 AM Push (`morningPushV78`) + hourly Task Reconciler (`TaskReconcilerV79.js`) handle everything automatically.
+4. **Microsoft To Do & Zapier Permanently Dropped:** Do not add To Do/Zapier nodes, warnings, or setup prompts.
+5. **MailTagger & `Mail_Tag_Rules`:** Never overwrite `Mail_Tag_Rules` (deterministic rules `Quotations` and `Subcontractors` only; do not add `Action` or `Follow up`).
+6. **Strict CM Privacy:** `Inbox_Feed`, `Day_Log`, `Daily_Brief` (CM), `PrivateToCM = TRUE` rows, `CollaNote` items, and `System Monitor` are strictly CM-only. Never copy `Inbox_Feed` text onto non-private team items.
+7. **Version Parity:** Keep `APP_VERSION_` (`AuthV7.js`), `SETUP_VERSION_` (`Code.js`), `PAGE_VERSION` (`index.html`), and `VERSION` (`sw.js`) synced. Do not touch `.github/workflows/` deploy files. Do not add `mahmood.sami7@gmail.com`.

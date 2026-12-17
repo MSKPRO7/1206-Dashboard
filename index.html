@@ -225,7 +225,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.9.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.9.1'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -3873,8 +3873,8 @@ function viewSheetIndex_(q) {
 /* ============================================================================
    v7.9 SYSTEM MONITOR & CONTROL MAP (CM only; the server refuses other roles)
 ============================================================================ */
-const SYS_COLOR = { OK: '#22c55e', WARN: '#f59e0b', ERROR: '#ef4444', PAUSED: '#64748b', '': '#334155' };
-const SYS_TEXT = { OK: 'OK', WARN: 'Warning', ERROR: 'Error', PAUSED: 'Paused', '': 'No runs yet' };
+const SYS_COLOR = { OK: '#22c55e', WARN: '#f59e0b', ERROR: '#ef4444', PAUSED: '#64748b', NOT_CONNECTED: '#64748b', '': '#334155' };
+const SYS_TEXT = { OK: 'OK', WARN: 'Warning', ERROR: 'Error', PAUSED: 'Paused', NOT_CONNECTED: 'Not Connected', '': 'No runs yet' };
 const SYS_CATS = ['Ingestion', 'Engine', 'Master', 'Delivery'];
 const SYS_NODE_W = 210, SYS_NODE_H = 70;
 STATE.sys = { data: null, loading: false, err: '', sel: '', edit: false, dirty: false, adding: false, busy: '' };
@@ -3926,7 +3926,7 @@ function viewSystem() {
     </div>
     <div class="sys-panel p-3">
       <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-        ${tile('Health', d ? hp + '%' : '—', d ? (sm.paused ? sm.paused + ' paused' : 'all nodes active') : '', hpColor)}
+        ${tile('Health', d ? hp + '%' : '—', d ? (sm.okCount !== undefined ? sm.okCount + '/' + sm.activeCount + ' active' + (sm.notConnectedCount ? ' · ' + sm.notConnectedCount + ' not connected' : '') : (sm.paused ? sm.paused + ' paused' : 'all nodes active')) : '', hpColor)}
         ${tile('Warnings / Errors', d ? `<span style="color:${SYS_COLOR.WARN}">${sm.warnings || 0}</span> / <span style="color:${SYS_COLOR.ERROR}">${sm.errors || 0}</span>` : '—', '', '')}
         ${tile('Last Sync', d && sm.lastSync ? esc(sysAgo(sm.lastSync)) : '—', esc(sm.lastSync || ''), '')}
         ${tile('Live Version', d ? 'v' + esc(sm.liveVersion || '') : '—', 'page v' + esc(PAGE_VERSION), '')}
@@ -3934,7 +3934,7 @@ function viewSystem() {
       ${S.err ? `<div class="mt-3 p-2.5 rounded-xl text-xs" style="background:rgba(239,68,68,.15);color:#fca5a5">${esc(S.err)}</div>` : ''}
       <div id="sysMapBox" class="sys-mapbox mt-3">${d ? sysSvg() : `<div class="p-10 text-center text-xs" style="color:#94a3b8">${S.loading ? 'Loading the system map…' : 'No data yet.'}</div>`}</div>
       <div class="flex flex-wrap gap-3 mt-2 text-[11px]" style="color:#94a3b8">
-        ${['OK', 'WARN', 'ERROR', 'PAUSED'].map(s => `<span class="flex items-center gap-1"><span class="sys-dot" style="background:${SYS_COLOR[s]}"></span>${SYS_TEXT[s]}</span>`).join('')}
+        ${['OK', 'WARN', 'ERROR', 'PAUSED', 'NOT_CONNECTED'].map(s => `<span class="flex items-center gap-1"><span class="sys-dot" style="background:${SYS_COLOR[s]}"></span>${SYS_TEXT[s]}</span>`).join('')}
         ${S.edit ? '<span class="ml-auto" style="color:#60a5fa">Drag nodes, then Save layout.</span>' : ''}
       </div>
     </div>
