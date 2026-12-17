@@ -45,6 +45,25 @@
     .drawer-enter { transform: translateX(0) !important; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* v7.9 System Monitor: always dark, touch friendly */
+    .sys-panel { background: #0b1220; border: 1px solid #1e293b; border-radius: 16px; color: #e2e8f0; }
+    .sys-tile { background: #111827; border: 1px solid #1e293b; border-radius: 12px; padding: 8px 10px; color: #e2e8f0; }
+    .sys-mapbox { background: radial-gradient(circle at 1px 1px, #1e293b 1px, transparent 0) 0 0 / 22px 22px, #060b16; border-radius: 12px; overflow: auto; -webkit-overflow-scrolling: touch; max-height: 70vh; }
+    .sys-mapbox svg { display: block; font-family: inherit; }
+    .sys-node { cursor: pointer; }
+    .sys-editing { touch-action: none; }
+    .sys-editing .sys-node { cursor: grab; }
+    .sys-dot { display: inline-block; width: 9px; height: 9px; border-radius: 9999px; vertical-align: middle; }
+    .sys-flow { stroke-dasharray: 6 6; animation: sysflow 1.2s linear infinite; }
+    @keyframes sysflow { to { stroke-dashoffset: -12; } }
+    .sys-pulse { animation: syspulse 1.4s ease-in-out infinite; }
+    @keyframes syspulse { 50% { opacity: .35; } }
+    .sys-scrim { position: fixed; inset: 0; background: rgba(2,6,23,.55); z-index: 60; }
+    .sys-drawer { position: fixed; z-index: 61; background: #0b1220; color: #e2e8f0; border-left: 1px solid #1e293b; overflow-y: auto;
+      top: 0; right: 0; bottom: 0; width: min(420px, 100vw); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    @media (max-width: 640px) { .sys-drawer { top: auto; left: 0; width: 100vw; max-height: 85vh; border-left: 0; border-top: 1px solid #1e293b; border-radius: 18px 18px 0 0; } }
+    .sys-input { width: 100%; background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 8px 10px; color: #e2e8f0; font-size: 14px; }
+    @media (prefers-reduced-motion: reduce) { .sys-flow, .sys-pulse { animation: none; } }
     @media print {
       .no-print { display: none !important; }
       body { background: #fff !important; color: #000 !important; padding: 0 !important; }
@@ -206,8 +225,8 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.8.0'; // keep equal to VERSION in sw.js (CI checks it)
-const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records' }; // page tab -> v7 role tab name
+const PAGE_VERSION = '7.9.0'; // keep equal to VERSION in sw.js (CI checks it)
+const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
 let CFG = JSON.parse(localStorage.getItem(LS_CFG) || '{"url":""}');
@@ -379,7 +398,8 @@ const TABS = [
   { id: 'records', label: 'Letters & Logs', short: 'Logs', icon: 'folder-open' },
   { id: 'expenses', label: 'Expenses', short: 'Expenses', icon: 'wallet' },
   { id: 'control', label: 'Audit & Board', short: 'Audit', icon: 'landmark' },
-  { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' }
+  { id: 'analytics', label: 'Analytics', short: 'Trends', icon: 'bar-chart-3' },
+  { id: 'system', label: 'System Monitor', short: 'System', icon: 'activity', cmOnly: true } // v7.9: CM only
 ];
 
 /* ---------- v5.5.3 MAIL TAG RULES (edit here) ----------
@@ -630,7 +650,8 @@ function renderNav() {
 /* v7: tabs the signed-in role may open (the server also strips the data) */
 function visibleTabs() {
   // v7.7.1: Expenses (petty cash) only for VIEW_PETTY_CASH: CM, PD, GM, Contracts, Planning, QS
-  const pc = t => t.id !== 'expenses' || can('VIEW_PETTY_CASH');
+  // v7.9: the System Monitor tab is CM only (never shown before the role is known)
+  const pc = t => (t.id !== 'expenses' || can('VIEW_PETTY_CASH')) && (!t.cmOnly || (ME && ME.role === 'CM'));
   if (!ME || !Array.isArray(ME.allowedTabs)) return TABS.filter(pc);
   if (ME.role === 'CM') return TABS.filter(pc); // v7.3: CM sees every tab
   return TABS.filter(t => pc(t) && ME.allowedTabs.includes(TAB_V7_NAME[t.id] || t.id));
@@ -686,6 +707,7 @@ function render() {
   else if (STATE.tab === 'expenses') root.innerHTML = viewExpenses();
   else if (STATE.tab === 'control') root.innerHTML = viewControl();
   else if (STATE.tab === 'hse') root.innerHTML = viewHse();
+  else if (STATE.tab === 'system') root.innerHTML = viewSystem();
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
   if (STATE.tab === 'engineering' && STATE.engSubTab === 'tracker' && (DB.trackerCurves || []).length) loadChartJs().then(() => setTimeout(mountTrackerChart, 30)).catch(() => {});
   if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
@@ -3848,6 +3870,240 @@ function viewSheetIndex_(q) {
 }
 
 /* ---------- v7.6 HSE tab ---------- */
+/* ============================================================================
+   v7.9 SYSTEM MONITOR & CONTROL MAP (CM only; the server refuses other roles)
+============================================================================ */
+const SYS_COLOR = { OK: '#22c55e', WARN: '#f59e0b', ERROR: '#ef4444', PAUSED: '#64748b', '': '#334155' };
+const SYS_TEXT = { OK: 'OK', WARN: 'Warning', ERROR: 'Error', PAUSED: 'Paused', '': 'No runs yet' };
+const SYS_CATS = ['Ingestion', 'Engine', 'Master', 'Delivery'];
+const SYS_NODE_W = 210, SYS_NODE_H = 70;
+STATE.sys = { data: null, loading: false, err: '', sel: '', edit: false, dirty: false, adding: false, busy: '' };
+
+function sysStampMs(s) {
+  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 4, +m[5], +(m[6] || 0)) : 0; // stamps are Muscat time
+}
+function sysAgo(s) {
+  const t = sysStampMs(s);
+  if (!t) return '—';
+  const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (min < 60) return min + 'm ago';
+  if (min < 48 * 60) return Math.round(min / 60) + 'h ago';
+  return Math.round(min / 1440) + 'd ago';
+}
+function sysNode(id) { return ((STATE.sys.data || {}).nodes || []).find(n => n.id === id); }
+
+async function loadSystemMap(quiet) {
+  if (!isReady() || STATE.sys.loading) return;
+  STATE.sys.loading = true; STATE.sys.err = '';
+  if (!quiet && STATE.tab === 'system') render();
+  try {
+    const d = await apiCall('getSystemMapData', {});
+    STATE.sys.data = d; STATE.sys.dirty = false;
+  } catch (e) { STATE.sys.err = e.message; }
+  STATE.sys.loading = false;
+  if (STATE.tab === 'system') render();
+}
+
+function viewSystem() {
+  if (ME && ME.role !== 'CM') return `<div class="card p-6 text-center text-xs txt-muted">The System Monitor is shown to the Construction Manager only.</div>`;
+  const S = STATE.sys, d = S.data;
+  if (!d && !S.loading && !S.err) setTimeout(() => loadSystemMap(), 0);
+  const sm = (d && d.summary) || {};
+  const tile = (label, value, sub, color) => `<div class="sys-tile"><div class="text-[11px] uppercase tracking-wide" style="color:#94a3b8">${label}</div>
+    <div class="text-xl font-extrabold" style="color:${color || '#f1f5f9'}">${value}</div><div class="text-[11px]" style="color:#64748b">${sub || ''}</div></div>`;
+  const hp = Number(sm.healthPct || 0);
+  const hpColor = !d ? '#94a3b8' : hp >= 90 ? SYS_COLOR.OK : hp >= 70 ? SYS_COLOR.WARN : SYS_COLOR.ERROR;
+  return `
+  <div class="sys-wrap space-y-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="mr-auto"><h1 class="text-lg font-extrabold flex items-center gap-2"><i data-lucide="activity" class="w-5 h-5 text-blue-400"></i>System Monitor</h1>
+        <div class="text-xs txt-muted">Live health of every feed, engine and output. Tap a node for details.</div></div>
+      <button onclick="loadSystemMap()" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 ${S.loading ? 'animate-spin' : ''}"></i>Refresh</button>
+      <button onclick="sysToggleEdit()" class="btn-touch px-3 rounded-xl text-xs font-semibold ${S.edit ? 'bg-blue-600 text-white' : 'card-sub'}">${S.edit ? 'Done moving' : 'Move nodes'}</button>
+      <button onclick="sysOpenAdd()" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="plus" class="w-3.5 h-3.5"></i>Add Node</button>
+      ${S.dirty ? `<button onclick="sysSaveLayout()" class="btn-touch px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold">${S.busy === 'layout' ? 'Saving…' : 'Save layout'}</button>` : ''}
+    </div>
+    <div class="sys-panel p-3">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+        ${tile('Health', d ? hp + '%' : '—', d ? (sm.paused ? sm.paused + ' paused' : 'all nodes active') : '', hpColor)}
+        ${tile('Warnings / Errors', d ? `<span style="color:${SYS_COLOR.WARN}">${sm.warnings || 0}</span> / <span style="color:${SYS_COLOR.ERROR}">${sm.errors || 0}</span>` : '—', '', '')}
+        ${tile('Last Sync', d && sm.lastSync ? esc(sysAgo(sm.lastSync)) : '—', esc(sm.lastSync || ''), '')}
+        ${tile('Live Version', d ? 'v' + esc(sm.liveVersion || '') : '—', 'page v' + esc(PAGE_VERSION), '')}
+      </div>
+      ${S.err ? `<div class="mt-3 p-2.5 rounded-xl text-xs" style="background:rgba(239,68,68,.15);color:#fca5a5">${esc(S.err)}</div>` : ''}
+      <div id="sysMapBox" class="sys-mapbox mt-3">${d ? sysSvg() : `<div class="p-10 text-center text-xs" style="color:#94a3b8">${S.loading ? 'Loading the system map…' : 'No data yet.'}</div>`}</div>
+      <div class="flex flex-wrap gap-3 mt-2 text-[11px]" style="color:#94a3b8">
+        ${['OK', 'WARN', 'ERROR', 'PAUSED'].map(s => `<span class="flex items-center gap-1"><span class="sys-dot" style="background:${SYS_COLOR[s]}"></span>${SYS_TEXT[s]}</span>`).join('')}
+        ${S.edit ? '<span class="ml-auto" style="color:#60a5fa">Drag nodes, then Save layout.</span>' : ''}
+      </div>
+    </div>
+    ${S.sel || S.adding ? sysDrawer() : ''}
+  </div>`;
+}
+
+function sysSvg() {
+  const nodes = STATE.sys.data.nodes || [];
+  const W = Math.max(1100, ...nodes.map(n => n.x + SYS_NODE_W + 40));
+  const H = Math.max(560, ...nodes.map(n => n.y + SYS_NODE_H + 40));
+  const byId = {}; nodes.forEach(n => { byId[n.id] = n; });
+  const edges = [];
+  nodes.forEach(n => (n.connections || []).forEach(to => {
+    const t = byId[to]; if (!t) return;
+    const x1 = n.x + SYS_NODE_W, y1 = n.y + SYS_NODE_H / 2, x2 = t.x, y2 = t.y + SYS_NODE_H / 2;
+    const dx = Math.max(40, Math.abs(x2 - x1) / 2);
+    const c = SYS_COLOR[n.status] || SYS_COLOR[''];
+    edges.push(`<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" fill="none" stroke="${c}" stroke-opacity=".55" stroke-width="2" class="${n.status === 'OK' ? 'sys-flow' : ''}" marker-end="url(#sysArrow)"/>`);
+  }));
+  const cards = nodes.map(n => {
+    const c = SYS_COLOR[n.status] || SYS_COLOR[''];
+    const label = n.label.length > 26 ? n.label.slice(0, 25) + '…' : n.label;
+    const badge = n.lastRun ? sysAgo(n.lastRun) : 'no runs';
+    const sel = STATE.sys.sel === n.id;
+    return `<g class="sys-node" data-id="${esc(n.id)}" transform="translate(${n.x},${n.y})">
+      <rect width="${SYS_NODE_W}" height="${SYS_NODE_H}" rx="14" fill="#0f172a" stroke="${sel ? '#60a5fa' : c}" stroke-width="${sel ? 3 : 2}"/>
+      <rect x="0" y="0" width="6" height="${SYS_NODE_H}" rx="3" fill="${c}"/>
+      <circle cx="22" cy="24" r="6" fill="${c}" class="${n.status === 'ERROR' ? 'sys-pulse' : ''}"/>
+      <text x="36" y="29" fill="#f1f5f9" font-size="13" font-weight="700">${esc(label)}</text>
+      <text x="16" y="52" fill="#94a3b8" font-size="11">${esc(n.category)} · ${esc(SYS_TEXT[n.status] || '')}</text>
+      <g transform="translate(${SYS_NODE_W - 70},42)"><rect width="62" height="18" rx="9" fill="#1e293b"/><text x="31" y="13" text-anchor="middle" fill="#cbd5e1" font-size="10">${esc(badge)}</text></g>
+    </g>`;
+  }).join('');
+  return `<svg id="sysSvg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="${STATE.sys.edit ? 'sys-editing' : ''}"
+      onpointerdown="sysPointerDown(event)" onpointermove="sysPointerMove(event)" onpointerup="sysPointerUp(event)" onpointercancel="sysPointerUp(event)">
+    <defs><marker id="sysArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>
+    ${SYS_CATS.map((cat, i) => `<text x="${[80, 360, 640, 900][i]}" y="40" fill="#334155" font-size="11" font-weight="700" letter-spacing="2">${cat.toUpperCase()}</text>`).join('')}
+    ${edges.join('')}${cards}
+  </svg>`;
+}
+
+/* tap = open the node; drag (Move nodes mode) = move it */
+let SYS_DRAG = null;
+function sysPoint(ev) {
+  const svg = document.getElementById('sysSvg');
+  const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
+  return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+function sysPointerDown(ev) {
+  const g = ev.target.closest && ev.target.closest('.sys-node');
+  if (!g) return;
+  const n = sysNode(g.getAttribute('data-id'));
+  if (!n) return;
+  const p = sysPoint(ev);
+  SYS_DRAG = { id: n.id, sx: ev.clientX, sy: ev.clientY, ox: p.x - n.x, oy: p.y - n.y, moved: false };
+  if (STATE.sys.edit) { try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) {} ev.preventDefault(); }
+}
+function sysPointerMove(ev) {
+  if (!SYS_DRAG || !STATE.sys.edit) return;
+  if (Math.abs(ev.clientX - SYS_DRAG.sx) + Math.abs(ev.clientY - SYS_DRAG.sy) < 6 && !SYS_DRAG.moved) return;
+  SYS_DRAG.moved = true;
+  const n = sysNode(SYS_DRAG.id), p = sysPoint(ev);
+  n.x = Math.max(0, Math.round((p.x - SYS_DRAG.ox) / 10) * 10);
+  n.y = Math.max(50, Math.round((p.y - SYS_DRAG.oy) / 10) * 10);
+  document.getElementById('sysMapBox').innerHTML = sysSvg();
+  try { document.getElementById('sysSvg').setPointerCapture(ev.pointerId); } catch (e) {}
+}
+function sysPointerUp(ev) {
+  const d = SYS_DRAG; SYS_DRAG = null;
+  if (!d || (ev.type === 'pointercancel' && !d.moved)) return; // a scroll that started on a node
+  if (d.moved) { STATE.sys.dirty = true; render(); return; }
+  if (Math.abs(ev.clientX - d.sx) + Math.abs(ev.clientY - d.sy) < 10) { STATE.sys.sel = d.id; STATE.sys.adding = false; render(); }
+}
+function sysToggleEdit() { STATE.sys.edit = !STATE.sys.edit; render(); }
+function sysClose() { STATE.sys.sel = ''; STATE.sys.adding = false; render(); }
+function sysOpenAdd() { STATE.sys.adding = true; STATE.sys.sel = ''; render(); }
+
+function sysDrawer() {
+  const S = STATE.sys;
+  const shell = inner => `<div class="sys-scrim" onclick="sysClose()"></div><aside class="sys-drawer p-4 space-y-3">${inner}</aside>`;
+  if (S.adding) {
+    const others = (S.data ? S.data.nodes : []).map(n => `<label class="flex items-center gap-2 text-xs py-1"><input type="checkbox" class="sys-conn" value="${esc(n.id)}"> ${esc(n.label)}</label>`).join('');
+    return shell(`
+      <div class="flex items-center"><h2 class="font-extrabold mr-auto">Add node</h2><button onclick="sysClose()" class="btn-touch rounded-lg"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+      <label class="block text-xs" style="color:#94a3b8">Name (neutral words, for example "Site Photo Feed")<input id="sysNewLabel" maxlength="60" class="sys-input mt-1"></label>
+      <label class="block text-xs" style="color:#94a3b8">Node ID (capitals, digits, _)<input id="sysNewId" maxlength="30" class="sys-input mt-1" placeholder="SITE_PHOTOS"></label>
+      <label class="block text-xs" style="color:#94a3b8">Group<select id="sysNewCat" class="sys-input mt-1">${SYS_CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
+      <div class="text-xs" style="color:#94a3b8">Sends data to</div><div class="max-h-48 overflow-y-auto">${others}</div>
+      <button onclick="sysAddNode()" class="w-full btn-touch rounded-xl bg-blue-600 text-white text-sm font-semibold">${S.busy === 'add' ? 'Adding…' : 'Add node'}</button>`);
+  }
+  const n = sysNode(S.sel);
+  if (!n) return '';
+  const c = SYS_COLOR[n.status] || SYS_COLOR[''];
+  const runs = (n.runs || []).map(r => `<tr class="align-top"><td class="pr-2 whitespace-nowrap">${esc(String(r.at).slice(5, 16))}</td>
+      <td class="pr-2"><span class="sys-dot" style="background:${SYS_COLOR[r.status] || SYS_COLOR['']}"></span> ${esc(SYS_TEXT[r.status] || r.status)}</td>
+      <td class="pr-2 text-right whitespace-nowrap">${r.ms === '' ? '' : esc(String(r.ms)) + ' ms'}</td><td class="pr-2 text-right">${esc(String(r.rows))}</td>
+      <td class="break-words" style="color:#94a3b8">${esc(String(r.msg || '').slice(0, 140))}</td></tr>`).join('');
+  return shell(`
+    <div class="flex items-start gap-2"><div class="mr-auto"><div class="text-[11px] uppercase tracking-wide" style="color:#94a3b8">${esc(n.category)} · ${esc(n.id)}</div>
+      <h2 class="font-extrabold text-base">${esc(n.label)}</h2></div>
+      <button onclick="sysClose()" class="btn-touch rounded-lg"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div class="sys-tile"><div class="text-[11px]" style="color:#94a3b8">Status</div><div class="font-bold" style="color:${c}">${esc(SYS_TEXT[n.status] || '')}</div></div>
+      <div class="sys-tile"><div class="text-[11px]" style="color:#94a3b8">Last sync</div><div class="font-bold">${esc(n.lastRun ? sysAgo(n.lastRun) : '—')}</div><div class="text-[10px]" style="color:#64748b">${esc(n.lastRun || '')}</div></div>
+    </div>
+    ${n.message ? `<div class="text-xs p-2.5 rounded-xl" style="background:#1e293b">${esc(n.message)}</div>` : ''}
+    ${n.lastError ? `<div class="text-xs p-2.5 rounded-xl break-words" style="background:rgba(239,68,68,.12);color:#fca5a5"><b>Last problem</b><br>${esc(n.lastError)}</div>` : ''}
+    <div class="grid grid-cols-2 gap-2">
+      <button onclick="sysToggleNode('${esc(n.id)}', ${!n.enabled})" class="btn-touch rounded-xl text-sm font-semibold ${n.enabled ? 'bg-slate-600 text-white' : 'bg-emerald-600 text-white'}">${S.busy === 'toggle' ? '…' : (n.enabled ? 'Pause' : 'Enable')}</button>
+      <button onclick="sysRetry('${esc(n.id)}')" ${n.canRun && n.enabled ? '' : 'disabled'} class="btn-touch rounded-xl text-sm font-semibold bg-blue-600 text-white disabled:opacity-40">${S.busy === 'retry' ? 'Running…' : (n.status === 'ERROR' ? 'Retry now' : 'Run now')}</button>
+    </div>
+    ${n.canRun ? '' : '<div class="text-[11px]" style="color:#64748b">This node runs when its source sends data.</div>'}
+    <div><div class="text-xs font-bold mb-1">Settings</div>
+      <textarea id="sysCfg" rows="4" class="sys-input font-mono text-xs" spellcheck="false">${esc(n.config)}</textarea>
+      <div class="text-[10px] mt-1" style="color:#64748b">JSON. "critical": true sends you a push when this node fails; "staleHours" warns when it has not run OK for that long. Keys and tokens stay in Script Properties.</div>
+      <button onclick="sysSaveConfig('${esc(n.id)}')" class="mt-2 w-full btn-touch rounded-xl card-sub text-sm font-semibold">${S.busy === 'cfg' ? 'Saving…' : 'Save settings'}</button></div>
+    <div><div class="text-xs font-bold mb-1">Last 10 runs</div>
+      ${runs ? `<div class="overflow-x-auto"><table class="w-full text-[11px]"><thead><tr style="color:#64748b"><th class="text-left">Time</th><th class="text-left">Status</th><th class="text-right">Time</th><th class="text-right">Rows</th><th class="text-left pl-1">Message</th></tr></thead><tbody>${runs}</tbody></table></div>` : '<div class="text-xs" style="color:#64748b">No runs logged yet.</div>'}</div>
+    ${n.triggerFunction ? `<div class="text-[10px]" style="color:#475569">Function: ${esc(n.triggerFunction)}</div>` : ''}`);
+}
+
+async function sysAction(kind, action, payload, okMsg) {
+  STATE.sys.busy = kind; render();
+  try {
+    const d = await apiCall(action, payload);
+    if (d.nodes) STATE.sys.data = d;
+    if (okMsg) toast(okMsg);
+    return d;
+  } catch (e) { toast(e.message, true); return null; }
+  finally { STATE.sys.busy = ''; render(); }
+}
+async function sysToggleNode(id, enabled) {
+  const d = await sysAction('toggle', 'toggleSystemNode', { nodeId: id, enabled }, enabled ? 'Node enabled' : 'Node paused');
+  if (d) loadSystemMap(true);
+}
+async function sysRetry(id) {
+  const d = await sysAction('retry', 'retrySystemNode', { nodeId: id }, 'Run finished');
+  if (d && d.result) toast(String(d.result).slice(0, 120));
+}
+async function sysSaveConfig(id) {
+  const raw = document.getElementById('sysCfg').value;
+  try { JSON.parse(raw || '{}'); } catch (e) { return toast('Settings must be valid JSON: ' + e.message, true); }
+  const d = await sysAction('cfg', 'updateSystemNodeConfig', { nodeId: id, configJson: raw }, 'Settings saved');
+  if (d) loadSystemMap(true);
+}
+function sysLayoutPayload(extra) {
+  return (STATE.sys.data.nodes || []).map(n => ({ id: n.id, x: n.x, y: n.y, connections: n.connections || [] })).concat(extra || []);
+}
+async function sysSaveLayout() {
+  const d = await sysAction('layout', 'saveSystemNodeLayout', { nodes: sysLayoutPayload() }, 'Layout saved');
+  if (d) { STATE.sys.dirty = false; loadSystemMap(true); }
+}
+async function sysAddNode() {
+  const label = document.getElementById('sysNewLabel').value.trim();
+  const id = document.getElementById('sysNewId').value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+  const category = document.getElementById('sysNewCat').value;
+  const connections = [...document.querySelectorAll('.sys-conn:checked')].map(el => el.value);
+  if (!label || id.length < 2) return toast('Give the node a name and an ID.', true);
+  if (sysNode(id)) return toast('That ID is already used.', true);
+  const col = { Ingestion: 80, Engine: 360, Master: 640, Delivery: 900 }[category] || 80;
+  const y = Math.max(70, ...(STATE.sys.data.nodes || []).filter(n => n.category === category).map(n => n.y + 130));
+  const d = await sysAction('add', 'saveSystemNodeLayout', { nodes: sysLayoutPayload([{ id, label, category, x: col, y, connections }]) }, '');
+  if (!d) return;
+  if (d.errors && d.errors.length) toast(d.errors.join('; '), true);
+  if ((d.added || []).length) { toast('Node added'); STATE.sys.adding = false; STATE.sys.sel = id; }
+  loadSystemMap(true);
+}
+
 function viewHse() {
   const h = DB.hse;
   const head = `<div><h1 class="text-xl lg:text-2xl font-extrabold">HSE</h1><p class="text-xs txt-muted">Safety figures from the WPR, permits and NOCs, HSE submittals, open HSE findings and safety issues.</p></div>`;
