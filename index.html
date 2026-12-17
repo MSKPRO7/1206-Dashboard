@@ -206,7 +206,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.7.3'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.8.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -302,7 +302,7 @@ const VIEW_NEEDS = {
   today: ['activities', 'manpower', 'gate'],
   schedule: ['scheduleLookahead', 'scheduleSCurve', 'scheduleWbs', 'baseline'],
   procurement: ['scheduleLookahead', 'procQuotes', 'procComply'],
-  engineering: ['deliverableTracker', 'trackerCurves', 'submittalMatrix', 'pqd'],
+  engineering: ['deliverableTracker', 'trackerCurves', 'submittalMatrix', 'pqd', 'baseline'],
   records: ['letterLog', 'registerIndex', 'sheetIndex'],
   expenses: ['pettyCash'],
   control: ['control'],
@@ -1432,6 +1432,158 @@ function raiseProcFollowup(desc, ref) {
 /* ============================================================================
    VIEW 4: ENGINEERING RADAR, QA/QC REGISTER, CONFLICTS & WEEKLY AUDIT
 ============================================================================ */
+/* ---------- v7.8 grouped revision accordion (Radar, PQD, MAS) ----------
+   One parent row per submittal; a click (or "Expand all revisions") opens one line per revision.
+   item: { key, ref, type, disc, desc, revs:[{rev, sub, reply, status, link}], court, courtDays, link,
+           meta:{ bl, eot2, vendor, float, crit, act } } */
+const REV_OK_RE_ = /approv|closed|no objection|accepted|receiv|reciev/i;
+const REV_BAD_RE_ = /revise|reject|resubmit|not approved|disapprov/i;
+function revIcon_(r) {
+  const s = String(r.status || '');
+  if (REV_OK_RE_.test(s) && !/not approv/i.test(s)) return '✓';
+  if (REV_BAD_RE_.test(s)) return '✗';
+  return r.reply ? '•' : '⏳';
+}
+function revBaseRef_(ref) { return String(ref || '').trim().replace(/[\s_-]*(R|REV\.?\s*)\d+$/i, '').trim(); }
+function revCompute_(it) {
+  const today = todayIso();
+  const d = v => /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : '';
+  const revs = it.revs.map(r => Object.assign({}, r, { sub: d(r.sub), reply: d(r.reply) }));
+  let lvT = 0, lvN = 0, ahtT = 0, ahtN = 0;
+  revs.forEach((r, i) => {
+    r.tat = r.sub ? daysBetween(r.sub, r.reply || today) : '';
+    r.tatOpen = !!(r.sub && !r.reply);
+    if (r.tat !== '') { lvT += r.tat; lvN++; }
+    const prev = revs[i - 1];
+    r.gap = prev && prev.reply && r.sub ? Math.max(0, daysBetween(prev.reply, r.sub)) : '';
+    if (r.gap !== '') { ahtT += r.gap; ahtN++; }
+  });
+  const last = revs[revs.length - 1] || {};
+  const first = revs.find(r => r.sub) || {};
+  const st = String(it.status || last.status || '');
+  const closed = REV_OK_RE_.test(st) && !/not approv/i.test(st);
+  let court = it.court || '', courtDays = it.courtDays;
+  if (!court) {
+    if (closed) court = 'Closed';
+    else if (last.sub && !last.reply) { court = 'With L&V'; courtDays = daysBetween(last.sub, today); }
+    else if (last.reply) { court = 'With Us'; courtDays = daysBetween(last.reply, today); }
+  } else if (/consultant/i.test(court)) court = 'With L&V';
+  if (court === 'With Us' && last.reply && (courtDays === '' || courtDays == null)) courtDays = daysBetween(last.reply, today);
+  const end = closed ? (last.reply || last.sub) : today;
+  return Object.assign({}, it, {
+    revs, status: st, closed, court, courtDays,
+    lvT, lvAvg: lvN ? Math.round(lvT / lvN) : 0, ahtT, ahtAvg: ahtN ? Math.round(ahtT / ahtN) : 0,
+    cycle: first.sub && end ? daysBetween(first.sub, end) : '',
+    link: it.link || [...revs].reverse().map(r => r.link).find(Boolean) || ''
+  });
+}
+function revToggle_(k) { STATE.revOpen = STATE.revOpen || {}; STATE.revOpen[k] = !STATE.revOpen[k]; render(); }
+function revCourtChip_(it) {
+  const label = it.court === 'Closed' ? 'Closed' : it.court + (it.courtDays !== '' && it.courtDays != null ? ' · ' + num(it.courtDays) + 'd' : '');
+  const cls = it.court === 'With L&V' ? courtClass_('With Consultant') : courtClass_(it.court);
+  return `<span class="inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${cls}">${esc(label)}</span>`;
+}
+function revMetaBar_(m) {
+  if (!m) return '';
+  const parts = [['BL planned', m.bl], ['Impacted EOT2', m.eot2], ['Vendor', m.vendor], ['Float', m.float !== '' && m.float != null ? num(m.float) + 'd' : ''], ['Criticality', m.crit], ['Activity', m.act]].filter(p => p[1]);
+  return parts.length ? `<div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] txt-muted px-2 py-1 rounded-lg card-sub">${parts.map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join('')}</div>` : '';
+}
+function revAccordion_(items, emptyText) {
+  if (!items.length) return `<div class="p-6 text-center text-xs txt-muted card-sub">${esc(emptyText || 'Nothing matches this filter.')}</div>`;
+  const open = STATE.revOpen || {};
+  const all = !!STATE.revAll;
+  const head = `<div class="hidden lg:grid grid-cols-[minmax(120px,1.1fr)_minmax(180px,2.4fr)_minmax(140px,1.5fr)_minmax(110px,1fr)_minmax(150px,1.4fr)_52px] gap-3 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide txt-muted border-b bdr">
+    <span>Ref & type</span><span>Description</span><span>Revision trail</span><span>Status & court</span><span>Turnaround</span><span>File</span></div>`;
+  const row = raw => {
+    const it = revCompute_(raw);
+    const isOpen = all || !!open[it.key];
+    const m = it.meta || {};
+    const sub = [m.bl ? 'BL ' + m.bl : '', m.eot2 ? 'EOT2 ' + m.eot2 : '', m.float !== '' && m.float != null ? 'Float ' + num(m.float) + 'd' : ''].filter(Boolean).join(' · ');
+    const pills = it.revs.map(r => `<span class="whitespace-nowrap">${esc(r.rev)} ${revIcon_(r)}</span>`).join(' <span class="txt-muted">→</span> ');
+    const lvLine = `L&V <b>${it.lvT}d</b> · avg ${it.lvAvg}d`;
+    const ahtLine = `AHT resub <b>${it.ahtT}d</b> · avg ${it.ahtAvg}d`;
+    const border = it.closed ? 'border-l-emerald-500' : it.court === 'With Us' ? 'border-l-amber-500' : 'border-l-blue-500';
+    const sublist = isOpen ? `<div class="mt-2 space-y-1.5">
+        <table class="w-full table-fixed text-[11px]">
+          <colgroup><col style="width:9%"><col style="width:15%"><col style="width:15%"><col style="width:11%"><col style="width:11%"><col style="width:29%"><col style="width:10%"></colgroup>
+          <thead><tr class="txt-muted text-left border-b bdr"><th class="py-1 font-semibold">Rev</th><th class="py-1 font-semibold">Submitted</th><th class="py-1 font-semibold">Reply</th><th class="py-1 font-semibold">L&V TAT</th><th class="py-1 font-semibold">AHT gap</th><th class="py-1 font-semibold">Status</th><th class="py-1 font-semibold">File</th></tr></thead>
+          <tbody class="divide-y bdr">${it.revs.map(r => `<tr class="align-top">
+            <td class="py-1 font-bold">${esc(r.rev)}</td>
+            <td class="py-1">${esc(r.sub || '—')}</td>
+            <td class="py-1">${r.reply ? esc(r.reply) : '<span class="text-blue-400">open</span>'}</td>
+            <td class="py-1">${r.tat !== '' ? num(r.tat) + 'd' + (r.tatOpen ? '…' : '') : '—'}</td>
+            <td class="py-1">${r.gap !== '' ? num(r.gap) + 'd' : '—'}</td>
+            <td class="py-1"><span class="inline-block max-w-full px-1.5 py-0.5 rounded border text-[10px] font-bold line-clamp-2 ${badgeClass(r.status || (r.reply ? '' : 'review'))}" title="${esc(r.status)}">${esc(r.status || (r.reply ? '—' : 'Under review'))}</span></td>
+            <td class="py-1">${r.link && /^https:\/\//.test(r.link) ? `<a href="${esc(r.link)}" target="_blank" rel="noopener" class="text-blue-400 hover:underline font-semibold">Open</a>` : '—'}</td>
+          </tr>`).join('')}</tbody>
+        </table>
+        ${revMetaBar_(m)}
+      </div>` : '';
+    return `<div class="card-sub rounded-xl border-l-4 ${border} p-2.5">
+      <div role="button" tabindex="0" data-k="${esc(it.key)}" onclick="revToggle_(this.dataset.k)" onkeydown="if(event.key==='Enter')revToggle_(this.dataset.k)"
+        class="cursor-pointer grid grid-cols-1 lg:grid-cols-[minmax(120px,1.1fr)_minmax(180px,2.4fr)_minmax(140px,1.5fr)_minmax(110px,1fr)_minmax(150px,1.4fr)_52px] gap-x-3 gap-y-1 text-xs items-start">
+        <div class="min-w-0"><div class="font-mono font-bold break-all">${isOpen ? '▾' : '▸'} ${esc(it.ref || '—')}</div>
+          <div class="text-[10px] txt-muted">${esc(it.type || '')}${it.disc ? ' · ' + esc(it.disc) : ''}</div></div>
+        <div class="min-w-0"><div class="line-clamp-2" title="${esc(it.desc)}">${esc(it.desc || '—')}</div>${sub ? `<div class="text-[10px] txt-muted">${esc(sub)}</div>` : ''}</div>
+        <div class="min-w-0 text-[11px] leading-snug">${pills || '<span class="txt-muted">Not submitted</span>'}<div class="text-[10px] txt-muted">${it.revs.length} attempt${it.revs.length === 1 ? '' : 's'}</div></div>
+        <div class="min-w-0">${it.court ? revCourtChip_(it) : ''}${it.status ? `<div class="text-[10px] txt-muted line-clamp-1 mt-0.5" title="${esc(it.status)}">${esc(it.status)}</div>` : ''}</div>
+        <div class="min-w-0 text-[11px] leading-snug"><div>${lvLine}</div><div>${ahtLine}</div><div class="txt-muted">Total cycle ${it.cycle !== '' ? num(it.cycle) + 'd' : '—'}</div></div>
+        <div onclick="event.stopPropagation()">${openLink_(it.link) || '<span class="txt-muted">—</span>'}</div>
+      </div>
+      ${sublist}
+    </div>`;
+  };
+  return `<div class="space-y-1.5">${head}${items.map(row).join('')}</div>`;
+}
+function revExpandBtn_() {
+  return `<button onclick="STATE.revAll=!STATE.revAll;if(!STATE.revAll)STATE.revOpen={};render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.revAll ? 'bg-emerald-600/20 text-emerald-400 border-emerald-500/30' : 'card-sub txt-muted'}">${STATE.revAll ? 'Collapse all' : 'Expand all revisions'}</button>`;
+}
+/* Radar items: Engineering_Radar rows grouped by base reference, joined to the deliverable tracker and baseline. */
+function radarItems_() {
+  const tracker = DB.deliverableTracker || [];
+  const byBase = new Map();
+  tracker.forEach(t => { const b = revBaseRef_(t.LatestRef).toUpperCase(); if (b) byBase.set(b, t); });
+  const bl = new Map((DB.baseline || []).map(a => [String(a.ActID || '').trim(), a]));
+  const groups = new Map();
+  (DB.engineering || []).forEach(e => {
+    const base = revBaseRef_(e.Ref);
+    const k = (e.Type || '') + '|' + base.toUpperCase();
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(e);
+  });
+  return [...groups.entries()].map(([k, rows]) => {
+    rows.sort((a, b) => String(a.SubmittedDate || '').localeCompare(String(b.SubmittedDate || '')) || String(a.Ref).localeCompare(String(b.Ref), undefined, { numeric: true }));
+    const latest = rows.find(r => String(r.IsLatest).toUpperCase() === 'TRUE') || rows[rows.length - 1];
+    const base = revBaseRef_(latest.Ref);
+    const t = byBase.get(base.toUpperCase()) || {};
+    const act = String(t.P6_ActID || '').trim();
+    const a = act ? bl.get(act) : null;
+    const revOf = (r, i) => { const m = String(r.Ref || '').trim().match(/(R|REV\.?\s*)(\d+)$/i); return m ? 'R' + +m[2] : 'R' + i; };
+    return {
+      key: 'eng|' + k, ref: base, type: latest.Type, disc: latest.Discipline, desc: latest.Title,
+      revs: rows.map((r, i) => ({ rev: revOf(r, i), sub: r.SubmittedDate, reply: r.ResponseDate, status: r.Status, link: r.DriveLink })),
+      status: latest.Status, court: t.Court || '', courtDays: t.Court && t.Court !== 'Closed' ? t.DaysInCourt : '',
+      link: latest.DriveLink, aging: num(latest.AgingDays),
+      meta: { bl: a ? String(a.BL_Finish || a.BL_Start || '').slice(0, 10) : '', eot2: '', vendor: '', float: a ? a.TotalFloatDays : '', crit: a ? a.FloatFlag : '', act: act }
+    };
+  });
+}
+/* PQD items: one per package, revisions from Junaid's tracker. */
+function pqdItems_(list) {
+  const d = v => v ? String(v).slice(0, 10) : '';
+  return list.map(p => {
+    const h = p.head;
+    return {
+      key: 'pqd|' + p.key, ref: h.ActivityID || '—', type: 'PQD', disc: h.SubPackage && h.SubPackage !== h.Package ? h.SubPackage : '',
+      desc: h.Package, status: h.FinalStatus,
+      revs: p.revs.map(r => ({ rev: String(r.Rev).replace(/^rev\.?\s*/i, 'R'), sub: r.RevSubmitted, reply: r.RevApproved, status: r.RevStatus, link: '' })),
+      court: '', courtDays: '', link: '',
+      meta: { bl: [d(h.BL_Submission), d(h.BL_Approval)].filter(Boolean).join(' → '), eot2: [d(h.IMP_Submission), d(h.IMP_Approval)].filter(Boolean).join(' → '),
+        vendor: h.Vendor, float: h.FloatBalance, crit: h.Criticality, act: '' }
+    };
+  });
+}
+
 function viewEngineering() {
   const engAll = DB.engineering || [];
   const eng = STATE.engLatestOnly ? engAll.filter(e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE') : engAll;
@@ -1454,47 +1606,37 @@ function viewEngineering() {
 
   let body = '';
   if (STATE.engSubTab === 'radar') {
-    const types = ['All', ...new Set(engAll.map(e => e.Type).filter(Boolean))];
-    const filtered = eng.filter(e =>
-      (STATE.engType === 'All' || e.Type === STATE.engType) &&
-      (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.Status) : !isBottleneckStatus(e.Status))) &&
+    // v7.8: one row per submittal, grouped by base reference; click a row for every revision
+    const items = radarItems_();
+    const types = ['All', ...new Set(items.map(e => e.type).filter(Boolean))];
+    const discs = ['All', ...new Set(items.map(e => e.disc).filter(Boolean))].sort((a, b) => a === 'All' ? -1 : b === 'All' ? 1 : a.localeCompare(b));
+    const disc = STATE.engDisc || 'All';
+    const filtered = items.filter(e =>
+      (STATE.engType === 'All' || e.type === STATE.engType) && (disc === 'All' || e.disc === disc) &&
+      (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.status) : !isBottleneckStatus(e.status))) &&
       (!STATE.search || JSON.stringify(e).toLowerCase().includes(STATE.search))
-    ).sort((a,b) => num(b.AgingDays) - num(a.AgingDays));
+    ).sort((a, b) => b.aging - a.aging);
 
     const k = DB.scheduleKpi || {};
     body = `
       <div class="card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="font-extrabold text-base">Engineering Submittals Radar (8 Live Drive Logs)</h2>
-            <p class="text-xs txt-muted">MS, Civil/MEP MAS, Civil/MEP Shop Drawings, MEP PQD, Other Submittals & TQ ${k.Eng_Submittal_Summary ? `· WPR: <b>${esc(k.Eng_Submittal_Summary)}</b>` : ''}</p>
+            <h2 class="font-extrabold text-base">Engineering Submittals Radar (${filtered.length} of ${items.length})</h2>
+            <p class="text-xs txt-muted">MS, Civil/MEP MAS, shop drawings, MEP PQ, other submittals and TQ. One row per submittal; tap a row for each revision. ${k.Eng_Submittal_Summary ? `WPR: <b>${esc(k.Eng_Submittal_Summary)}</b>` : ''}</p>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <button onclick="STATE.engLatestOnly=!STATE.engLatestOnly;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engLatestOnly?'bg-emerald-600/20 text-emerald-400 border-emerald-500/30':'card-sub txt-muted'}">${STATE.engLatestOnly?'Latest Rev Only':'All Revisions'}</button>
+            ${revExpandBtn_()}
             ${['Bottlenecks','Closed','All'].map(f => `<button onclick="STATE.engFilter='${f}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.engFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f}</button>`).join('')}
             <select onchange="STATE.engType=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
-              ${types.map(t => `<option value="${esc(t)}" ${STATE.engType===t?'selected':''}>${esc(t)}</option>`).join('')}
+              ${types.map(t => `<option value="${esc(t)}" ${STATE.engType===t?'selected':''}>${t === 'All' ? 'All types' : esc(t)}</option>`).join('')}
+            </select>
+            <select onchange="STATE.engDisc=this.value;render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub outline-none">
+              ${discs.map(t => `<option value="${esc(t)}" ${disc===t?'selected':''}>${t === 'All' ? 'All disciplines' : esc(t)}</option>`).join('')}
             </select>
           </div>
         </div>
-        ${filtered.length ? `<div class="overflow-x-auto max-h-[540px] overflow-y-auto">
-          <table class="w-full text-xs">
-            <thead><tr class="border-b bdr txt-muted text-left">
-              <th class="py-2 pr-3">Type</th><th class="py-2 pr-3">Reference</th><th class="py-2 pr-3">Title</th><th class="py-2 pr-3">Submitted</th><th class="py-2 pr-3">Status</th><th class="py-2 pr-3">Aging</th><th class="py-2">File</th>
-            </tr></thead>
-            <tbody class="divide-y bdr">
-              ${filtered.slice(0, 180).map(e => `<tr>
-                <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-bold text-[10px]">${esc(e.Type)}</span></td>
-                <td class="py-2 pr-3 font-mono font-semibold whitespace-nowrap">${esc(e.Ref)}</td>
-                <td class="py-2 pr-3 max-w-md">${esc(e.Title)}</td>
-                <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(e.SubmittedDate || '—')}</td>
-                <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${badgeClass(e.Status)}">${esc(e.Status)}</span></td>
-                <td class="py-2 pr-3 font-bold ${num(e.AgingDays)>14 && isBottleneckStatus(e.Status)?'text-rose-400':''}">${num(e.AgingDays)}d</td>
-                <td class="py-2">${e.DriveLink ? `<a href="${esc(e.DriveLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
-              </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No submittals match this filter.</div>`}
+        <div class="max-h-[680px] overflow-y-auto pr-1">${revAccordion_(filtered.slice(0, 200), 'No submittals match this filter.')}</div>
       </div>`;
   } else if (STATE.engSubTab === 'qaqc') {
     const qTypes = ['All', ...new Set(qaqc.map(q => q.Type).filter(Boolean))];
@@ -3613,46 +3755,18 @@ function viewPqd_() {
     .sort((a, b) => b.rank - a.rank || num(a.head.FloatBalance) - num(b.head.FloatBalance));
   const open = all.filter(p => !p.approved).length;
   const tile = (n, label, cls) => `<div class="card-sub rounded-xl p-2.5 text-center"><div class="text-lg font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${label}</div></div>`;
-  const d = v => v ? esc(String(v).slice(0, 10)) : '—';
-  const revLine = r => `<div class="grid grid-cols-[34px_1fr_auto] items-center gap-2 text-[11px] py-1 border-t border-slate-500/15">
-      <span class="font-bold">${esc(r.Rev)}</span>
-      <span class="txt-muted truncate">${d(r.RevSubmitted)} → ${r.RevApproved ? d(r.RevApproved) : '<span class="text-blue-400">open</span>'}${r.RevDays !== '' && r.RevDays != null ? ' · ' + num(r.RevDays) + 'd' : ''}</span>
-      ${pqdChip_(r.RevStatus || (r.RevApproved ? '' : 'Under review'), badgeClass(r.RevStatus || 'review'))}
-    </div>`;
-  const card = p => {
-    const h = p.head;
-    const name = h.SubPackage && h.SubPackage !== h.Package ? `${esc(h.Package)} <span class="txt-muted font-semibold">/ ${esc(h.SubPackage)}</span>` : esc(h.Package);
-    const bal = h.FloatBalance !== '' && h.FloatBalance != null ? num(h.FloatBalance) : null;
-    const late = [num(h.DaysOverdueBL) > 0 ? num(h.DaysOverdueBL) + 'd past baseline' : '', num(h.DaysLateImp) > 0 ? num(h.DaysLateImp) + 'd past EOT2' : ''].filter(Boolean).join(' · ');
-    const border = p.approved ? 'border-l-emerald-500' : p.risk === 3 ? 'border-l-rose-500' : p.atRisk ? 'border-l-amber-500' : 'border-l-blue-500';
-    return `<div class="card-sub rounded-xl p-2.5 border-l-4 ${border}">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0 text-xs font-bold leading-snug">${name}</div>
-        <div class="flex flex-wrap justify-end gap-1">${pqdChip_(h.FinalStatus, badgeClass(h.FinalStatus))}${p.approved ? '' : pqdChip_(h.Criticality, badgeClass(h.Criticality))}</div>
-      </div>
-      <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] txt-muted mt-1">
-        ${h.ActivityID ? `<span class="font-mono">${esc(h.ActivityID)}</span>` : ''}
-        ${h.Vendor ? `<span>Vendor <b>${esc(h.Vendor)}</b></span>` : '<span>No vendor yet</span>'}
-        ${bal !== null && !p.approved ? `<span>Float left <b class="${bal <= num(meta.near || 10) ? 'text-amber-400' : ''}">${bal}d</b></span>` : ''}
-        ${late && !p.approved ? `<span class="text-amber-400">${esc(late)}</span>` : ''}
-      </div>
-      <div class="text-[10px] txt-muted mt-1">Baseline ${d(h.BL_Submission)} → ${d(h.BL_Approval)} · EOT2 ${d(h.IMP_Submission)} → ${d(h.IMP_Approval)}</div>
-      ${p.revs.length ? `<div class="mt-1.5">${p.revs.map(revLine).join('')}</div>` : `<div class="mt-1.5 text-[11px] txt-muted border-t border-slate-500/15 pt-1">Not submitted yet</div>`}
-      ${h.Remarks ? `<div class="text-[10px] txt-muted mt-1 line-clamp-2" title="${esc(h.Remarks)}">${esc(h.Remarks)}</div>` : ''}
-    </div>`;
-  };
   const loaded = (DB.heavy || []).includes('pqd') || DB.pqd;
   return `<div class="card p-4 space-y-3">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <div><h2 class="font-extrabold text-base">Packages (PQD)</h2>
-        <p class="text-xs txt-muted">Subcontractor pre-qualification, one card per package with each revision under it.${meta.modified ? ' Junaid\'s tracker, changed ' + esc(meta.modified) + '.' : ''}</p></div>
+        <p class="text-xs txt-muted">Subcontractor pre-qualification, one row per package; tap a row for each revision.${meta.modified ? ' Junaid\'s tracker, changed ' + esc(meta.modified) + '.' : ''}</p></div>
       ${meta.url && /^https:\/\//.test(meta.url) ? openLink_(meta.url) : ''}
     </div>
     <div class="grid grid-cols-4 gap-2">
       ${tile(all.length, 'Packages', '')}${tile(open, 'Open', 'text-blue-400')}${tile(all.filter(p => p.atRisk).length, 'At risk', 'text-amber-400')}${tile(all.filter(p => p.approved).length, 'Approved', 'text-emerald-400')}
     </div>
-    ${chipRow_([['Open', 'Open'], ['At risk', 'At risk'], ['Overdue', 'Overdue'], ['Approved', 'Approved'], ['All', 'All']], f, 'STATE.pqdF')}
-    ${list.length ? `<div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">${list.map(card).join('')}</div>`
+    <div class="flex flex-wrap items-center justify-between gap-2">${chipRow_([['Open', 'Open'], ['At risk', 'At risk'], ['Overdue', 'Overdue'], ['Approved', 'Approved'], ['All', 'All']], f, 'STATE.pqdF')}${revExpandBtn_()}</div>
+    ${list.length ? `<div class="max-h-[680px] overflow-y-auto pr-1">${revAccordion_(pqdItems_(list))}</div>`
       : `<div class="p-6 text-center text-xs txt-muted card-sub">${loaded ? 'No packages match.' : 'The package tracker arrives with the v7.7 server update.'}</div>`}
   </div>`;
 }
