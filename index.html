@@ -3225,7 +3225,22 @@ const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2
 const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.UpdatedAt) || isoOf(i.Updated);
 const isToDo_ = i => String(i.Group || '') === 'ToDo' || /^TD-\d+$/.test(String(i.ID || ''));
 const firstName = s => String(s || '').toLowerCase().replace(/mahmood/g, 'mahmoud').trim().split(/[\s,/]+/)[0] || '';
-function isMine(i) { return !ME || !ME.name || firstName(i.Owner) === firstName(ME.name); }
+/* v7.16: an Owner or WaitingOn can name several people ("Yuvaraj / Jahid") or a position
+   ("Planning", "Site"); each part counts. Same words as the server's ROLE_WORDS_V716_. */
+const ROLE_WORDS_ = { 'planning': 'Planning', 'planning engineer': 'Planning', 'project controls': 'Planning', 'site': 'Site', 'site team': 'Site', 'site engineer': 'Site', 'civil': 'Site', 'qs': 'QS', 'quantity surveyor': 'QS', 'qc': 'QC', 'quality': 'QC', 'quality control': 'QC', 'dc': 'DC', 'document control': 'DC', 'document controller': 'DC', 'mep': 'MEP', 'hse': 'HSE', 'safety': 'HSE', 'store': 'Store', 'stores': 'Store', 'store keeper': 'Store', 'storekeeper': 'Store', 'shop drawings': 'ShopDrawings', 'shopdrawings': 'ShopDrawings', 'contracts': 'Contracts', 'contract': 'Contracts', 'structural': 'Structural', 'pd': 'PD', 'gm': 'GM', 'cm': 'CM' };
+const NAME_ALIAS_ = { mahmood: 'mahmoud', saeed: 'said', vazeem: 'vaazeem' };
+const nameWords_ = s => String(s || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean).map(w => NAME_ALIAS_[w] || w);
+function namesMe_(field) {
+  if (!ME || !ME.name) return true;
+  const mine = nameWords_(ME.name).filter(w => w.length > 2);
+  return String(field || '').toLowerCase().split(/[,;/&]| and /).some(part => {
+    const key = part.replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (key && ROLE_WORDS_[key] && ROLE_WORDS_[key] === ME.role) return true;
+    const first = nameWords_(part)[0];
+    return !!first && (first === nameWords_(ME.name)[0] || mine.includes(first));
+  });
+}
+function isMine(i) { return namesMe_(i.Owner); }
 /* ---------- v7.13: hide mail and chat ids in text, read due dates written as text ---------- */
 const ID_RE_ = /\b(?:MAIL|WA|GEM|XC|INB)[-:][A-Za-z0-9][A-Za-z0-9_.:-]*/g;
 function cleanIds_(s) {
@@ -4008,7 +4023,7 @@ function myDayLists_() {
   const me = firstName(ME && ME.name);
   const follow = all.filter(i => isOpenItem(i) && !snoozed(i) && match(i) && (
     (mineOf(i) && waitingOf_(i)) ||
-    (cm ? !mineOf(i) : (me && firstName(i.WaitingOn) === me))
+    (cm ? !mineOf(i) : (me && namesMe_(i.WaitingOn)))
   ));
   const groups = {};
   follow.forEach(i => { const p = String(mineOf(i) && i.WaitingOn ? i.WaitingOn : i.Owner || 'No owner').trim() || 'No owner'; (groups[p] = groups[p] || []).push(i); });
