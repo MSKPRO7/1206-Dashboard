@@ -5,12 +5,12 @@
    - Data calls (Apps Script) and sign-in calls (Google / Firebase) are never cached.
    - push / notificationclick show the alerts the server sends (FCM data messages).
    Keep VERSION equal to PAGE_VERSION in index.html (the CSS check workflow tests it). */
-const VERSION = '7.18.0';
-const CACHE = 'p1206-cmd-v7.16.0';
+const VERSION = '7.18.1';
+const CACHE = 'p1206-cmd-v7.18.1';
 const SHELL = [
   './', './index.html', './manifest.json', './styles.css',
   './vendor/icons.js', './vendor/xlsx-lite.js', './vendor/firebase-app-compat.js', './vendor/firebase-auth-compat.js', './vendor/firebase-messaging-compat.js', './vendor/chart.umd.js',
-  './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
+  './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-32.png', './icons/favicon-16.png'
 ];
 
 self.addEventListener('install', e => {
