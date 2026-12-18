@@ -231,7 +231,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.16.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.17.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -2654,51 +2654,102 @@ function itemCard_(i, today, kids) {
    VIEW 7: MEETINGS
 ============================================================================ */
 function viewMeetings() {
-  const list = (DB.meetings || []).filter(m => !STATE.search || JSON.stringify(m).toLowerCase().includes(STATE.search));
+  // v7.17: past meetings read as Completed, actions show Done/Open with evidence, Upcoming/Past split
+  const q = STATE.search;
+  const all = (DB.meetings || []).filter(m => !q || JSON.stringify(m).toLowerCase().includes(q));
+  const today = String(DB.today || todayIso()).slice(0, 10);
+  const stOf = m => String(m._status || m.Status || '');
+  const dOf = m => String(m.Date || '').slice(0, 10);
+  const isPast = m => /completed|cancelled/i.test(stOf(m)) || (dOf(m) && dOf(m) < today);
+  const upcoming = all.filter(m => !isPast(m)).sort((x, y) => (dOf(x) + (x.Time || '')).localeCompare(dOf(y) + (y.Time || '')));
+  const past = all.filter(isPast).sort((x, y) => (dOf(y) + (y.Time || '')).localeCompare(dOf(x) + (x.Time || '')));
+  const weekly = m => /weekly|progress/i.test(String(m.Title || ''));
+  const next = upcoming.find(weekly);
+  const lastWeekly = past.find(weekly);
+  const carried = [];
+  past.forEach(m => (m._actions || []).forEach(a => { if (a.state !== 'Done') carried.push({ m, a }); }));
+  const showPast = !!STATE.mtgPast;
+
+  const momLine = m => {
+    const mo = m && m._mom;
+    if (!mo) return '';
+    if (mo.ref || mo.link) return `<a ${mo.link ? `href="${esc(mo.link)}" target="_blank" rel="noopener"` : ''} class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-500/15 text-emerald-400 border-emerald-500/30"><i data-lucide="file-text" class="w-3 h-3"></i>${esc(mo.ref || 'Minutes')}</a>`;
+    if (mo.expected) return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${mo.late ? 'bg-red-500/15 text-red-400 border-red-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30'}">${mo.late ? 'Minutes late, expected ' : 'Minutes expected '}${esc(fmtDateLong(mo.expected))}</span>`;
+    return '';
+  };
+  const actionRow = (m, a) => {
+    const ids = a.ids || [];
+    const chip = a.state === 'Done'
+      ? `<span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400">Done</span>`
+      : a.state === 'Open' ? `<span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-400">Open${a.of > 1 ? ' ' + a.done + '/' + a.of : ''}</span>` : '';
+    const links = ids.map(id => `<button onclick="openItem_('${esc(id)}')" class="text-blue-400 font-semibold hover:underline">${esc(id)}</button>`).join(' ');
+    return `<div class="card-sub px-3 py-2 text-xs space-y-1">
+      <div class="flex items-start justify-between gap-2">
+        <span class="flex items-start gap-1.5 min-w-0">${chip}<span class="min-w-0">${esc(a.text)}</span></span>
+        ${ids.length ? `<span class="shrink-0 text-[11px]">${links}</span>` : `<button onclick="convertMeetingAction('${esc(m.ID)}', ${JSON.stringify(a.text).replace(/"/g, '&quot;')})" class="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 font-semibold hover:bg-blue-600/30">+ Follow-up</button>`}
+      </div>
+      ${a.evidence ? `<div class="text-[11px] txt-muted">${esc(String(a.evidence).replace(/,?\s*MAIL-[0-9a-f]{6,}/gi, '').replace(/\(\s*\)/g, '').trim())}${a.evidenceDate ? ' · ' + esc(fmtDateLong(a.evidenceDate)) : ''}</div>` : ''}
+    </div>`;
+  };
+  const actionsOf = m => (m._actions && m._actions.length) ? m._actions
+    : String(m.ActionItems || '').split(';').map(s => s.trim()).filter(Boolean).map(t => ({ text: t }));
+  const card = m => {
+    const st = stOf(m) || 'Upcoming';
+    const acts = actionsOf(m);
+    const people = (m._people || []).map(p => esc(p.name)).join(', ');
+    return `<div class="card p-4 space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="font-bold text-blue-400">${fmtDateLong(m.Date)}${m.Time ? ' · ' + esc(m.Time) : ''}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass(st)}">${esc(st)}</span>
+            ${momLine(m)}
+          </div>
+          <h3 class="font-bold text-sm mt-1">${esc(m.Title)}</h3>
+          <div class="text-xs txt-muted mt-0.5">${[m.Location, m.Parties].filter(Boolean).map(esc).join(' · ')}</div>
+          ${people ? `<div class="text-[11px] txt-muted mt-0.5"><i data-lucide="users" class="w-3 h-3 inline"></i> ${people}</div>` : ''}
+        </div>
+        ${dOf(m) && dOf(m) < today ? '' : `<button onclick="toggleMeetingDone('${esc(m.ID)}','${st === 'Completed' ? 'Upcoming' : 'Completed'}')" class="shrink-0 px-2.5 py-1.5 rounded-xl card-sub text-[11px] font-semibold">${st === 'Completed' ? 'Reopen' : 'Complete'}</button>`}
+      </div>
+      ${m.Agenda ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold txt-muted uppercase text-[10px]">Agenda</div><div>${esc(m.Agenda)}</div></div>` : ''}
+      ${m.Decisions ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold text-emerald-400 uppercase text-[10px]">Decisions</div><div>${esc(m.Decisions)}</div></div>` : ''}
+      ${acts.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Actions</div>${acts.map(a => actionRow(m, a)).join('')}</div>` : ''}
+    </div>`;
+  };
+  const nextCard = next ? `<div class="card p-4 space-y-2 border border-blue-500/30">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-bold uppercase txt-muted">Next client meeting</div>
+          <div class="font-bold text-sm">${esc(next.Title)} · ${fmtDateLong(next.Date)}${next.Time ? ' · ' + esc(next.Time) : ''}</div>
+        </div>
+        ${lastWeekly ? `<div class="flex items-center gap-1.5 text-[11px] txt-muted">Last minutes: ${momLine(lastWeekly) || 'not logged'}</div>` : ''}
+      </div>
+      ${carried.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Carried from earlier meetings (${carried.length})</div>
+        ${carried.slice(0, 6).map(c => actionRow(c.m, c.a)).join('')}
+        ${carried.length > 6 ? `<div class="text-[11px] txt-muted">+${carried.length - 6} more in past meetings</div>` : ''}</div>`
+      : '<div class="text-xs txt-muted">Nothing carried from earlier meetings.</div>'}
+    </div>` : '';
+
   return `
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Project Meetings & Actions</h1>
-        <p class="text-xs txt-muted">Track agendas, decisions, and convert any meeting action straight into a Follow-up</p>
+        <p class="text-xs txt-muted">Agendas, decisions and actions, each linked to its Follow-up</p>
       </div>
       <button onclick="openQuickAdd('meeting')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
         <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
       </button>
     </div>
     ${chaseBlock_()}
-
+    ${nextCard}
+    <div class="font-bold text-sm">Upcoming (${upcoming.length})</div>
     <div class="grid lg:grid-cols-2 gap-4">
-      ${list.map(m => {
-        const actions = String(m.ActionItems || '').split(';').map(s => s.trim()).filter(Boolean);
-        return `<div class="card p-4 space-y-3">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <div class="flex items-center gap-2 text-xs">
-                <span class="font-bold text-blue-400">${fmtDateLong(m.Date)} · ${esc(m.Time)}</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass(m.Status)}">${esc(m.Status)}</span>
-              </div>
-              <h3 class="font-bold text-base mt-1">${esc(m.Title)}</h3>
-              <div class="text-xs txt-muted mt-0.5">${esc(m.Location)} · ${esc(m.Parties)}</div>
-            </div>
-            <button onclick="toggleMeetingDone('${esc(m.ID)}','${m.Status==='Completed'?'Upcoming':'Completed'}')" class="px-2.5 py-1.5 rounded-xl card-sub text-[11px] font-semibold">
-              ${m.Status==='Completed'?'Reopen':'Complete'}
-            </button>
-          </div>
-          <div class="card-sub p-3 text-xs space-y-1">
-            <div class="font-bold txt-muted uppercase text-[10px]">Agenda</div>
-            <div>${esc(m.Agenda || '—')}</div>
-          </div>
-          ${m.Decisions ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold text-emerald-400 uppercase text-[10px]">Decisions</div><div>${esc(m.Decisions)}</div></div>` : ''}
-          ${actions.length ? `<div class="space-y-1.5">
-            <div class="font-bold txt-muted uppercase text-[10px]">Action Items (1-tap to Follow-ups)</div>
-            ${actions.map(act => `<div class="flex items-center justify-between gap-2 card-sub px-3 py-2 text-xs">
-              <span>${esc(act)}</span>
-              <button onclick="convertMeetingAction('${esc(m.ID)}', ${JSON.stringify(act).replace(/"/g,'&quot;')})" class="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 font-semibold hover:bg-blue-600/30">+ Follow-up</button>
-            </div>`).join('')}
-          </div>` : ''}
-        </div>`;
-      }).join('') || '<div class="col-span-full card p-8 text-center text-xs txt-muted">No meetings logged yet.</div>'}
+      ${upcoming.map(card).join('') || '<div class="col-span-full card p-6 text-center text-xs txt-muted">No upcoming meetings.</div>'}
     </div>
+    <button onclick="STATE.mtgPast=!STATE.mtgPast;render()" class="flex items-center gap-1.5 font-bold text-sm">
+      <i data-lucide="${showPast ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4"></i> Past (${past.length})
+    </button>
+    ${showPast ? `<div class="grid lg:grid-cols-2 gap-4">${past.map(card).join('')}</div>` : ''}
   `;
 }
 
