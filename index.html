@@ -226,7 +226,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.14.1'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.15.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -2038,6 +2038,116 @@ function clockBadge_(s) {
   const cls = s === 'Overdue' ? badgeClass('overdue') : s === 'Due soon' ? badgeClass('pending') : s === 'Closed' ? badgeClass('closed') : s === 'Open' ? badgeClass('open') : badgeClass('');
   return `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${cls}">${esc(s || '—')}</span>`;
 }
+/* ---------- v7.15 Respond on audit findings ---------- */
+const RESP_TYPES_ = ['Done', 'Waiting on other party', 'Not applicable', 'Wrong match'];
+function respStateBadge_(st) {
+  const cls = /^(Closed|Accepted)$/.test(st) ? badgeClass('closed') : /Waiting/.test(st) ? badgeClass('pending') : /Not found|Not closed|Rejected|Reopened/.test(st) ? badgeClass('overdue') : badgeClass('open');
+  return `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${cls}">${esc(st)}</span>`;
+}
+function refHtml_(ref) {
+  return esc(ref).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener" class="text-blue-400 underline">link</a>`);
+}
+function findingCard_(f, c) {
+  const id = String(f.FindingID || '');
+  const can = c.can || {};
+  const cleared = f.Status === 'Cleared';
+  const badge = cleared ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass('closed')}">Cleared ${esc(f.ClearedOn || '')}</span>`
+    : f.Status === 'Closed' ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass('closed')}">Closed</span>`
+    : f.Status === 'Waiting' ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass('pending')}">Waiting${f.RespReopen ? ' to ' + esc(fmtShort_(f.RespReopen)) : ''}</span>` : sevBadge_(f.Severity);
+  const resp = f.RespId ? `<div class="rounded-lg border border-slate-500/30 p-2 space-y-0.5">
+      <div class="flex items-start justify-between gap-2"><div class="min-w-0"><span class="font-semibold">${esc(f.RespType)}</span> <span class="txt-muted">· ${esc(personName_(f.RespBy))} · ${esc(fmtShort_(f.RespAt))}</span></div>${f.RespState ? respStateBadge_(f.RespState) : ''}</div>
+      ${f.RespReply ? `<div>${esc(f.RespReply)}</div>` : ''}
+      ${f.RespRef ? `<div class="text-[11px]"><span class="txt-muted">Reference:</span> ${refHtml_(f.RespRef)}</div>` : ''}
+      ${f.RespNote ? `<div class="text-[11px] txt-muted">Check: ${esc(f.RespResult ? f.RespResult + '. ' : '')}${esc(f.RespNote)}</div>` : f.RespResult ? `<div class="text-[11px] txt-muted">Check: ${esc(f.RespResult)}</div>` : ''}
+      ${f.RespDecision ? `<div class="text-[11px]"><span class="txt-muted">CM:</span> ${esc(f.RespDecision)}${f.RespDecisionNote ? ' · ' + esc(f.RespDecisionNote) : ''}</div>` : ''}
+    </div>` : '';
+  const btns = [];
+  if (!cleared && can.respond) btns.push(`<button onclick="toggleRespond_('${esc(id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub">${STATE.respOpen === id ? 'Close' : 'Respond'}</button>`);
+  if (can.decide && f.RespId && !f.RespDecision && !cleared) {
+    btns.push(`<button onclick="decideFinding_('${esc(id)}','${esc(f.RespId)}','Accepted')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white">Accept</button>`);
+    btns.push(`<button onclick="decideFinding_('${esc(id)}','${esc(f.RespId)}','Rejected')" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub">Reject</button>`);
+  }
+  return `<div class="card-sub p-2.5 text-xs space-y-1 ${cleared ? 'opacity-60' : ''}">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0"><div class="font-bold line-clamp-2" title="${esc(f.Title)}">${esc(f.Title)}</div>
+        <div class="text-[11px] txt-muted">${esc(f.Discipline)} · ${esc(f.Ref)}${f.Due ? ' · due ' + esc(f.Due) : ''}</div></div>
+      ${badge}
+    </div>
+    <div>${esc(f.Detail)}</div>
+    <div class="text-[11px] txt-muted">Source: ${esc(f.Evidence || '—')} · first seen ${esc(f.FirstSeen || '—')}</div>
+    ${resp}
+    ${btns.length ? `<div class="no-print flex flex-wrap gap-1.5 pt-0.5">${btns.join('')}</div>` : ''}
+    ${STATE.respOpen === id && can.respond && !cleared ? respondForm_(f, can) : ''}
+  </div>`;
+}
+function respondForm_(f, can) {
+  const t = RESP_TYPES_.includes(STATE.respType) ? STATE.respType : 'Done';
+  const hint = t === 'Done' ? 'Paste a link, add a photo or give the document or letter number. Text alone is not enough.'
+    : t === 'Waiting on other party' ? 'Say who you are waiting on. The finding pauses until the date below, then comes back.'
+    : t === 'Not applicable' ? 'Say in a few words why it does not apply. The CM accepts or rejects it.'
+    : 'Give the right document number. Once the CM accepts, the check uses it from then on.';
+  return `<div class="no-print rounded-lg border border-blue-500/40 p-2 space-y-1.5">
+    <div class="flex flex-wrap gap-1">${RESP_TYPES_.map(x => `<button onclick="keepRespondDraft_();STATE.respType='${x}';render()" class="px-2 py-1 rounded-lg text-[11px] font-semibold ${x === t ? 'bg-blue-600 text-white' : 'card-sub'}">${x}</button>`).join('')}</div>
+    <div class="text-[11px] txt-muted">${hint}</div>
+    <textarea id="rspReply" oninput="STATE.respReply=this.value" rows="2" maxlength="300" class="w-full rounded-lg p-2 text-xs card-sub" placeholder="Reply">${esc(STATE.respReply || '')}</textarea>
+    <input id="rspRef" oninput="STATE.respRef=this.value" maxlength="500" class="w-full rounded-lg p-2 text-xs card-sub" placeholder="Reference: link, document no. or letter no." value="${esc(STATE.respRef || '')}">
+    ${t === 'Waiting on other party' ? `<label class="flex items-center gap-2 text-[11px]">Check again on <input id="rspReopen" type="date" class="rounded-lg p-1 text-xs card-sub" value="${esc(addDays(serverToday(), 7))}" min="${esc(addDays(serverToday(), 1))}" max="${esc(addDays(serverToday(), 60))}"></label>` : ''}
+    ${t === 'Done' && can.photo ? `<label class="flex items-center gap-2 text-[11px]">Photo <input id="rspPhoto" type="file" accept="image/*" capture="environment" class="text-[11px]"></label>` : ''}
+    <div class="flex gap-1.5"><button id="rspSend" onclick="submitRespond_('${esc(String(f.FindingID || ''))}')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white">Send</button>
+      <button onclick="toggleRespond_('')" class="px-3 py-1 rounded-lg text-xs font-semibold card-sub">Cancel</button></div>
+  </div>`;
+}
+function keepRespondDraft_() {
+  const r = document.getElementById('rspReply'), f = document.getElementById('rspRef');
+  if (r) STATE.respReply = r.value;
+  if (f) STATE.respRef = f.value;
+}
+function toggleRespond_(id) {
+  STATE.respOpen = STATE.respOpen === id ? '' : id;
+  STATE.respType = 'Done'; STATE.respReply = ''; STATE.respRef = '';
+  render();
+}
+async function submitRespond_(findingId) {
+  keepRespondDraft_();
+  const type = RESP_TYPES_.includes(STATE.respType) ? STATE.respType : 'Done';
+  const reply = String(STATE.respReply || '').trim();
+  let reference = String(STATE.respRef || '').trim();
+  const reopenEl = document.getElementById('rspReopen');
+  const photoEl = document.getElementById('rspPhoto');
+  const file = photoEl && photoEl.files && photoEl.files[0];
+  if (type === 'Done' && !reference && !file) return toast('Done needs a link, a photo or a document number.', true);
+  if (type === 'Wrong match' && !reference) return toast('Give the right document number.', true);
+  if (type === 'Not applicable' && reply.length < 5) return toast('Say in a few words why it does not apply.', true);
+  const btn = document.getElementById('rspSend');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+  try {
+    if (file) {
+      const photo = await compressPhoto(file);
+      const up = await apiCall('uploadEvidence', { evidenceId: newId(), base64Jpeg: photo, entityId: String(findingId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30), operationId: newId(), deviceId: DEVICE_ID });
+      if (up && up.fileUrl) reference = (reference ? reference + ' ' : '') + up.fileUrl;
+    }
+    const r = await apiCall('respondFinding', { findingId, response: type, reply, reference, reopenOn: reopenEl ? reopenEl.value : '' });
+    if (r.control) DB.control = r.control;
+    STATE.respOpen = ''; STATE.respReply = ''; STATE.respRef = '';
+    saveCache(); render();
+    toast(type === 'Done' ? 'Sent. The next sync checks the reference.' : type === 'Waiting on other party' ? 'Sent. The finding waits until the date you set.' : 'Sent to the CM.');
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Send'; }
+    toast((/Unsupported action|not allowed/i.test(e.message) ? 'This needs the v7.15 server update. ' : 'Not sent: ') + e.message, true);
+  }
+}
+async function decideFinding_(findingId, responseId, decision) {
+  const note = prompt(decision === 'Accepted' ? 'Note (optional)' : 'Why reject it? (optional)');
+  if (note === null) return;
+  try {
+    const r = await apiCall('decideFindingResponse', { findingId, responseId, decision, note });
+    if (r.control) DB.control = r.control;
+    saveCache(); render();
+    toast(decision === 'Accepted' ? 'Accepted' : 'Rejected. The finding is open again.');
+  } catch (e) {
+    toast('Not saved: ' + e.message, true);
+  }
+}
 function viewControl() {
   const c = ctlData_();
   const canC = !!(c.can && c.can.clocks), canB = !!(c.can && c.can.board);
@@ -2050,27 +2160,23 @@ function viewControl() {
   if (sub === 'findings') {
     const all = c.findings || [];
     const open = all.filter(f => f.Status === 'Open');
-    const discs = ['All', ...new Set(open.map(f => f.Discipline).filter(Boolean))];
+    const waiting = all.filter(f => f.Status === 'Waiting');
+    const stats = [['Open', 'Open'], ['Waiting', 'Waiting'], ['Closed', 'Closed'], ['Cleared', 'Cleared']];
+    const stat = stats.some(x => x[0] === STATE.ctlStat) ? STATE.ctlStat : 'Open';
+    const inStat = all.filter(f => (f.Status || 'Open') === stat);
+    const discs = ['All', ...new Set(inStat.map(f => f.Discipline).filter(Boolean))];
     const disc = discs.includes(STATE.ctlDisc) ? STATE.ctlDisc : 'All';
-    const showCleared = !!STATE.ctlCleared;
-    const list = all.filter(f => (showCleared || f.Status === 'Open') && (disc === 'All' || f.Discipline === disc) && match(f));
+    const list = inStat.filter(f => (disc === 'All' || f.Discipline === disc) && match(f));
     const nHigh = open.filter(f => f.Severity === 'High').length;
+    const nCm = c.can && c.can.decide ? all.filter(f => f.RespId && !f.RespDecision && /Awaiting CM|Not found|Not closed/.test(f.RespState || '')).length : 0;
     body = `
       <div class="card p-4 space-y-3">
-        <div><h2 class="font-extrabold text-base">Audit findings (${open.length} open, ${nHigh} high)</h2>
-          <p class="text-xs txt-muted">Checked on every sync from the site record, QA/QC register, Rev.2 baseline, quotations, Letter Log and deliverable tracker. A finding clears by itself when its cause is fixed in the source.${c.builtDay ? ' Last built ' + esc(c.builtDay) + '.' : ''}</p></div>
+        <div><h2 class="font-extrabold text-base">Audit findings (${open.length} open, ${nHigh} high${waiting.length ? ', ' + waiting.length + ' waiting' : ''}${nCm ? ', ' + nCm + ' for your check' : ''})</h2>
+          <p class="text-xs txt-muted">Checked on every sync from the site record, QA/QC register, Rev.2 baseline, quotations, Letter Log and deliverable tracker. A finding clears by itself when its cause is fixed in the source. Use Respond to say it is done, waiting on another party, not applicable or matched to the wrong document; the next sync checks the reference.${c.builtDay ? ' Last built ' + esc(c.builtDay) + '.' : ''}</p></div>
         ${(LAST_.audit = list, exportBtns_('audit'))}
-        ${chipRow_(discs.map(d => [d, d === 'All' ? 'All' : d + ' (' + open.filter(f => f.Discipline === d).length + ')']), disc, 'STATE.ctlDisc')}
-        <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${showCleared ? 'checked' : ''} onchange="STATE.ctlCleared=this.checked;render()"> Show cleared (last 14 days)</label>
-        ${list.length ? `<div class="space-y-1.5 max-h-[640px] overflow-y-auto pr-1">${list.slice(0, 300).map(f => `<div class="card-sub p-2.5 text-xs space-y-1 ${f.Status === 'Cleared' ? 'opacity-60' : ''}">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0"><div class="font-bold line-clamp-2" title="${esc(f.Title)}">${esc(f.Title)}</div>
-              <div class="text-[11px] txt-muted">${esc(f.Discipline)} · ${esc(f.Ref)}${f.Due ? ' · due ' + esc(f.Due) : ''}</div></div>
-            ${f.Status === 'Cleared' ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass('closed')}">Cleared ${esc(f.ClearedOn || '')}</span>` : sevBadge_(f.Severity)}
-          </div>
-          <div>${esc(f.Detail)}</div>
-          <div class="text-[11px] txt-muted">Source: ${esc(f.Evidence || '—')} · first seen ${esc(f.FirstSeen || '—')}</div>
-        </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">${all.length ? 'Nothing matches.' : 'No findings yet, or the v7.5 sync has not run.'}</div>`}
+        ${chipRow_(stats.map(x => [x[0], x[1] + ' (' + all.filter(f => (f.Status || 'Open') === x[0]).length + ')']), stat, 'STATE.ctlStat')}
+        ${chipRow_(discs.map(d => [d, d === 'All' ? 'All' : d + ' (' + inStat.filter(f => f.Discipline === d).length + ')']), disc, 'STATE.ctlDisc')}
+        ${list.length ? `<div class="space-y-1.5 max-h-[640px] overflow-y-auto pr-1">${list.slice(0, 300).map(f => findingCard_(f, c)).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">${all.length ? 'Nothing here.' : 'No findings yet, or the v7.5 sync has not run.'}</div>`}
       </div>`;
   } else if (sub === 'clocks') {
     const all = c.clocks || [];
@@ -3041,7 +3147,7 @@ const isToDo_ = i => String(i.Group || '') === 'ToDo' || /^TD-\d+$/.test(String(
 const firstName = s => String(s || '').toLowerCase().replace(/mahmood/g, 'mahmoud').trim().split(/[\s,/]+/)[0] || '';
 function isMine(i) { return !ME || !ME.name || firstName(i.Owner) === firstName(ME.name); }
 /* ---------- v7.13: hide mail and chat ids in text, read due dates written as text ---------- */
-const ID_RE_ = /\b(?:MAIL|WA|GEM|INB)[-:][A-Za-z0-9][A-Za-z0-9_.:-]*/g;
+const ID_RE_ = /\b(?:MAIL|WA|GEM|XC|INB)[-:][A-Za-z0-9][A-Za-z0-9_.:-]*/g;
 function cleanIds_(s) {
   return String(s == null ? '' : s)
     .replace(/https:\/\/mail\.google\.com\/\S*/gi, '')
@@ -3056,7 +3162,14 @@ function dueOf_(i) {
   if (iso || !v) return iso;
   const m = String(v).match(/\b(\d{1,2})[\s/-]+([A-Za-z]{3})[a-z]*\.?[\s/,-]+(\d{4})\b/);
   const mo = m && MON3_[m[2].toLowerCase()];
-  return mo ? `${m[3]}-${String(mo).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}` : '';
+  const d = mo ? `${m[3]}-${String(mo).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}` : '';
+  // v7.15: "Progress Meeting <date>" that has passed is carried to the next weekly meeting (Thursday)
+  if (d && /meeting/i.test(String(v))) { const t = serverToday(); if (d < t) return nextMeetingDay_(t); }
+  return d;
+}
+function nextMeetingDay_(iso) {
+  const day = new Date(iso + 'T00:00:00Z').getUTCDay(); // Thursday = 4
+  return addDays(iso, (4 - day + 7) % 7);
 }
 function fmtShort_(iso) {
   const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -4364,6 +4477,7 @@ async function pingRefresh() {
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.id !== 'datePicker') return; // never refresh while typing
   if (document.querySelector('#modalRoot:not(.hidden)')) return;
+  if (STATE.respOpen) return; // v7.15: a Respond form is open
   PING_BUSY = true;
   try {
     if (myOps().some(o => o.status === 'pending')) await drainOutbox();
@@ -4688,14 +4802,21 @@ function chaseList_() {
     return { name, items, late: items.filter(i => { const d = dueOf_(i); return d && d < today; }).length };
   }).sort((a, b) => b.late - a.late || b.items.length - a.items.length || a.name.localeCompare(b.name));
 }
+function chaseWaiting_() {
+  return ((DB.control && DB.control.findings) || []).filter(f => f.Status === 'Waiting')
+    .sort((a, b) => String(a.RespReopen || '9999').localeCompare(String(b.RespReopen || '9999')));
+}
 function chaseBlock_() {
-  const list = chaseList_(), today = serverToday();
-  if (!list.length) return '';
+  const list = chaseList_(), today = serverToday(), wait = chaseWaiting_();
+  if (!list.length && !wait.length) return '';
   return `<div class="card p-4 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div><h2 class="font-bold text-sm">Chase list for the meeting</h2><p class="text-xs txt-muted">Open items by the person who owes them, most overdue first.</p></div>
       ${exportBtns_('chase')}
     </div>
+    ${wait.length ? `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">Waiting on other parties <span class="txt-muted">· ${wait.length} findings</span></summary>
+      <div class="mt-2 space-y-1">${wait.map(f => `<div class="text-xs leading-snug">• ${esc(f.Title)} <span class="txt-muted">· ${esc(f.Ref || '')}${f.RespReply ? ' · ' + esc(f.RespReply) : ''} · check again ${esc(fmtShort_(f.RespReopen))}</span></div>`).join('')}</div>
+    </details>` : ''}
     <div class="space-y-1.5">${list.map(p => `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">${esc(p.name)} <span class="txt-muted">· ${p.items.length} open</span>${p.late ? ` <span class="text-rose-400">· ${p.late} late</span>` : ''}</summary>
       <div class="mt-2 space-y-1">${p.items.map(i => { const d = dueOf_(i); return `<div class="text-xs leading-snug">• <span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span> ${esc(cleanIds_(i.Item))}${d ? ` <span class="txt-muted">· due ${esc(fmtShort_(d))}</span>` : ''}${d && d < today ? ` <span class="text-rose-400 font-semibold">${daysBetween(d, today)}d late</span>` : ''}</div>`; }).join('')}</div>
     </details>`).join('')}</div>
