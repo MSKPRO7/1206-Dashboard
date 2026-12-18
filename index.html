@@ -226,7 +226,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.13.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.14.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -327,6 +327,7 @@ const VIEW_NEEDS = {
   expenses: ['pettyCash'],
   control: ['control'],
   hse: ['hse'],
+  analytics: ['submittalMatrix'],
   drawer: ['activities', 'gate', 'scheduleLookahead']
 };
 const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply', deliverableTracker: 'Deliverables', trackerCurves: 'Submittal curves', letterLog: 'Letter Log', pettyCash: 'Petty Cash', registerIndex: 'Registers', baseline: 'Baseline Rev.2', control: 'Audit & Board', submittalMatrix: 'Submittal matrix', sheetIndex: 'Sheets', hse: 'HSE', pqd: 'Packages (PQD)' };
@@ -627,8 +628,7 @@ function renderNav() {
   const openConf = DB ? (DB.conflicts || []).filter(c => c.Status !== 'Settled').length : 0;
   const procUrgent = DB ? (DB.procurement || []).filter(p => /blocking|expedite|pending/i.test(p.ActionBucket)).length : 0;
 
-  const tabs = visibleTabs();
-  document.getElementById('desktopNav').innerHTML = tabs.map(t => {
+  const tabBtn = t => {
     const active = STATE.tab === t.id;
     let badge = '';
     if (t.id === 'followups' && openItems) badge = `<span class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-400 font-bold">${openItems}</span>`;
@@ -637,13 +637,15 @@ function renderNav() {
     return `<button onclick="setTab('${t.id}')" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold border border-transparent transition ${active ? 'nav-active' : 'txt-muted hover:bg-slate-500/10'}">
       <i data-lucide="${t.icon}" class="w-4 h-4 shrink-0"></i><span class="truncate">${t.label}</span>${badge}
     </button>`;
-  }).join('');
+  };
+  const groups = navGroups_();
+  document.getElementById('desktopNav').innerHTML = groups.map(g => `<div class="pt-2"><div class="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider txt-muted">${esc(g.label)}</div>${g.list.map(tabBtn).join('')}</div>`).join('');
 
-  document.getElementById('mobileNav').innerHTML = tabs.map(t => {
-    const active = STATE.tab === t.id;
-    return `<button onclick="setTab('${t.id}')" class="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl shrink-0 ${active ? 'text-blue-400 font-bold' : 'txt-muted'}">
-      <i data-lucide="${t.icon}" class="w-5 h-5"></i>
-      <span class="text-[10px] leading-none">${t.short}</span>
+  document.getElementById('mobileNav').innerHTML = groups.map(g => {
+    const active = g.list.some(t => t.id === STATE.tab);
+    return `<button onclick="goGroup_('${g.id}')" class="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl shrink-0 ${active ? 'text-blue-400 font-bold' : 'txt-muted'}">
+      <i data-lucide="${g.icon}" class="w-5 h-5"></i>
+      <span class="text-[10px] leading-none">${g.short}</span>
     </button>`;
   }).join('');
 }
@@ -661,6 +663,8 @@ function visibleTabs() {
 function setTab(id, subTab) {
   if (ME && !visibleTabs().some(t => t.id === id)) id = (visibleTabs()[0] || TABS[0]).id;
   STATE.tab = id;
+  const grp = groupOfTab_(id);
+  if (grp) { STATE.groupLast = STATE.groupLast || {}; STATE.groupLast[grp.id] = id; }
   if (subTab && id === 'engineering') STATE.engSubTab = subTab;
   render();
   window.scrollTo({ top: 0, behavior: 'instant' });
@@ -711,6 +715,8 @@ function render() {
   else if (STATE.tab === 'system') root.innerHTML = viewSystem();
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
   if (STATE.tab === 'engineering' && STATE.engSubTab === 'tracker' && (DB.trackerCurves || []).length) loadChartJs().then(() => setTimeout(mountTrackerChart, 30)).catch(() => {});
+  const gchips = groupChips_();
+  if (gchips) root.insertAdjacentHTML('afterbegin', gchips);
   if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
   lucide.createIcons();
 }
@@ -2053,6 +2059,7 @@ function viewControl() {
       <div class="card p-4 space-y-3">
         <div><h2 class="font-extrabold text-base">Audit findings (${open.length} open, ${nHigh} high)</h2>
           <p class="text-xs txt-muted">Checked on every sync from the site record, QA/QC register, Rev.2 baseline, quotations, Letter Log and deliverable tracker. A finding clears by itself when its cause is fixed in the source.${c.builtDay ? ' Last built ' + esc(c.builtDay) + '.' : ''}</p></div>
+        ${(LAST_.audit = list, exportBtns_('audit'))}
         ${chipRow_(discs.map(d => [d, d === 'All' ? 'All' : d + ' (' + open.filter(f => f.Discipline === d).length + ')']), disc, 'STATE.ctlDisc')}
         <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${showCleared ? 'checked' : ''} onchange="STATE.ctlCleared=this.checked;render()"> Show cleared (last 14 days)</label>
         ${list.length ? `<div class="space-y-1.5 max-h-[640px] overflow-y-auto pr-1">${list.slice(0, 300).map(f => `<div class="card-sub p-2.5 text-xs space-y-1 ${f.Status === 'Cleared' ? 'opacity-60' : ''}">
@@ -2229,6 +2236,7 @@ function viewExpenses() {
       ${tile('Shown below', list.length + ' · ' + sum(list).toFixed(3) + ' RO')}
     </div>
     <div class="card p-4 space-y-3">
+      ${(LAST_.expenses = list, exportBtns_('expenses'))}
       ${chipRow_([['unpaid', 'Not paid (' + unpaid.length + ')'], ['paid', 'Paid'], ['all', 'All']], st, 'STATE.pcStatus')}
       ${chipRow_([['All', 'All months']].concat(months.slice(0, 8).map(m => [m, m])), mon, 'STATE.pcMonth')}
       ${types.length > 1 ? chipRow_([['All', 'All types']].concat(types.map(t => [t, t])), typ, 'STATE.pcType') : ''}
@@ -2473,6 +2481,7 @@ function viewMeetings() {
         <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
       </button>
     </div>
+    ${chaseBlock_()}
 
     <div class="grid lg:grid-cols-2 gap-4">
       ${list.map(m => {
@@ -2539,6 +2548,7 @@ function viewAnalytics() {
       <h3 class="font-bold text-sm mb-3">Gate Pass Total Movements</h3>
       <div class="h-56"><canvas id="chartGate"></canvas></div>
     </div>
+    ${workCharts_()}
   `;
 }
 
@@ -2592,6 +2602,7 @@ function mountAnalyticsCharts() {
     },
     options: baseOpts
   });
+  mountWorkCharts_(baseOpts);
 }
 
 /* ============================================================================
@@ -3084,7 +3095,8 @@ function viewInterfaces() {
         <h1 class="text-xl lg:text-2xl font-extrabold">Interfaces</h1>
         <p class="text-xs txt-muted">Where one package needs another by a date (for example piles before pile caps)</p>
       </div>
-      ${canEdit() ? `<button onclick="openAddInterface()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Add Interface</button>` : ''}
+      <div class="flex flex-wrap items-center gap-2">${(LAST_.interfaces = list, exportBtns_('interfaces'))}
+      ${canEdit() ? `<button onclick="openAddInterface()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Add Interface</button>` : ''}</div>
     </div>
     <div class="flex flex-wrap gap-2">
       ${['Open', 'Overdue', 'Next 30 days', 'All'].map(x => `<button onclick="STATE.intFilter='${x}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${f === x ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${x} (${count(x)})</button>`).join('')}
@@ -3557,14 +3569,14 @@ function textNoLinks(t) {
   return String(t == null ? '' : t).replace(URL_RE, '').replace(/(\s*\|\s*)+$/, '').replace(/\|\s*\|/g, '|').replace(/\s{2,}/g, ' ').trim();
 }
 function inboxBody(x) {
-  const clean = textNoLinks(x.Summary);
+  const clean = cleanIds_(textNoLinks(x.Summary));
   const parts = clean.split(/\s+\|\s+/);
   const subject = parts.length > 1 ? parts[0] : '';
   let snippet = (parts.length > 1 ? parts.slice(1).join(' | ') : clean).trim();
   if (snippet.length > 180) snippet = snippet.slice(0, 179).trim() + '…';
   const tags = mailTags([x.Party, clean].join(' '));
   return `<div class="flex items-center justify-between gap-2 text-[11px]">
-      <span class="font-bold text-blue-400">${esc(x.Source)} · ${esc(x.Party)}</span>
+      <span class="font-bold text-blue-400">${esc(/^MAIL|mail/i.test(String(x.Source || x.ID)) ? 'Mail' : (/^WA|whatsapp/i.test(String(x.Source || x.ID)) ? 'WhatsApp' : cleanIds_(x.Source)))} · ${esc(personName_(x.Party))}</span>
       <span class="txt-muted">${esc(x.Date)}</span>
     </div>
     ${tags.length ? `<div class="flex flex-wrap gap-1">${tags.map(t => `<span class="text-[11px] px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -3698,6 +3710,8 @@ function parseBrief_(text) {
       g.lines.push({ text: line, plain: true }); return;
     }
     if (!g) { g = { head: '', lines: [] }; groups.push(g); }
+    const gm = b[1].match(/^\[([A-Z]+)\]\s*Overdue,\s*(.+?)\s*\((\d+)\):\s*(.+)$/); // v7.14 server: one line per owner
+    if (gm) { gm[4].split(/[,\s]+/).filter(Boolean).forEach(id => g.lines.push({ sev: gm[1], ref: id, text: 'was due (' + gm[2] + ')' })); return; }
     const s = b[1].match(/^\[([A-Z]+)\]\s*(?:([A-Za-z0-9][\w./-]{0,40}):\s+)?(.*)$/);
     g.lines.push(s ? { sev: s[1], ref: s[2] || '', text: s[3] } : { text: b[1] });
   });
@@ -3903,7 +3917,8 @@ function watchBlock_() {
         ${insVerdict_(x) !== 'Verified' ? `<button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Verified')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Verified</button>` : ''}
         ${insVerdict_(x) !== 'Conflict' ? `<button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Conflict')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Conflict</button>` : ''}
         <button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Dismissed')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Dismiss</button>
-      </div>` : ''}
+        ${canEdit() ? `<button data-key="${esc(x.Key)}" onclick="insightToTask_(this.dataset.key)" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Make task</button>` : ''}
+      </div>` : (canEdit() && x.Key ? `<div class="pt-1"><button data-key="${esc(x.Key)}" onclick="insightToTask_(this.dataset.key)" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Make task</button></div>` : '')}
     </div>`;
   };
   let lastDay = '', html = '';
@@ -3919,6 +3934,7 @@ function watchBlock_() {
     </div>
     ${cm ? chipRow_(WATCH_SUBS.map(([k, l]) => [k, `${l} (${groups[k].length})`]), sub, 'STATE.watchSub') : ''}
     ${chipRow_(kinds, kind, 'STATE.watchKind')}
+    ${cm && canVerify && sub === 'verify' && oldFindings_().length ? `<button onclick="bulkDismissOld_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Dismiss ${Math.min(oldFindings_().length, 150)} findings older than ${OLD_FINDING_DAYS_} days</button>` : ''}
     ${html || `<div class="text-xs txt-muted">${sub === 'verify' ? 'Nothing waiting for a check.' : 'Nothing here.'}</div>`}
     ${list.length > show ? `<button onclick="STATE.watchShow=${show + 15};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${list.length - show} left)</button>` : ''}
   </div>`;
@@ -4565,6 +4581,12 @@ const EXPORTS_ = {
   mytasks: () => { const L = myDayLists_(); const tag = (s, l) => l.map(i => Object.assign({ _sec: s }, i));
     return { name: 'My tasks', sheets: [{ name: 'My tasks', cols: [C_('Section', '_sec', 12)].concat(ITEM_COLS_()),
       rows: teamSafe_([].concat(tag('Overdue', L.overdue), tag('Due today', L.dueToday), tag('Next 7 days', L.soon), tag('Later', L.later), tag('Done today', L.doneToday))) }] }; },
+  chase: () => { const L = chaseList_();
+    return { name: 'Chase list', byPerson: L.map(p => ({ name: p.name, heading: `${p.name} · ${p.items.length} open${p.late ? ', ' + p.late + ' late' : ''}`, cols: ITEM_COLS_(), rows: p.items })),
+      sheets: [{ name: 'Chase list', cols: [C_('Person', i => i._p, 16)].concat(ITEM_COLS_()), rows: [].concat(...L.map(p => p.items.map(i => Object.assign({ _p: p.name }, i)))) }] }; },
+  expenses: () => ({ name: 'Expenses', sheets: [{ name: 'Expenses', cols: PC_COLS_, rows: can('VIEW_PETTY_CASH') || !ME ? (LAST_.expenses || []) : [] }] }),
+  interfaces: () => ({ name: 'Interfaces', sheets: [{ name: 'Interfaces', cols: INT_COLS_, rows: LAST_.interfaces || [] }] }),
+  audit: () => ({ name: 'Audit findings', sheets: [{ name: 'Findings', cols: AUDIT_COLS_, rows: LAST_.audit || [] }] }),
   follow: () => { const L = myDayLists_();
     return { name: 'Follow ups', byPerson: L.people.map(p => ({ name: p.name, heading: p.name, cols: ITEM_COLS_().filter(c => c.label !== 'Owner'), rows: teamSafe_(p.items) })),
       sheets: [{ name: 'Follow ups', cols: [C_('Person', i => i._p, 16)].concat(ITEM_COLS_()), rows: teamSafe_([].concat(...L.people.map(p => p.items.map(i => Object.assign({ _p: p.name }, i))))) }] }; }
@@ -4585,6 +4607,156 @@ async function runExport_(kind, mode) {
     toast(`Excel ready: ${rows} rows`);
   } catch (e) { toast('Export failed: ' + e.message, true); }
 }
+
+/* ============================================================================
+   v7.14 NAV GROUPS, CHASE LIST, BULK TRIAGE, MORE CHARTS AND EXPORTS
+============================================================================ */
+/* Bottom bar: five groups. The tabs of the open group show as chips at the top of the page. */
+const NAV_GROUPS_ = [
+  { id: 'me', label: 'My Day', short: 'My Day', icon: 'list-checks', tabs: ['myday', 'followups', 'meetings', 'system'] },
+  { id: 'site', label: 'Site', short: 'Site', icon: 'layout-dashboard', tabs: ['today', 'activities', 'hse'] },
+  { id: 'plan', label: 'Plan', short: 'Plan', icon: 'calendar-clock', tabs: ['schedule', 'analytics'] },
+  { id: 'docs', label: 'Documents', short: 'Docs', icon: 'folder-open', tabs: ['engineering', 'records', 'interfaces'] },
+  { id: 'comm', label: 'Commercial', short: 'Commercial', icon: 'wallet', tabs: ['procurement', 'expenses', 'control'] }
+];
+function navGroups_() {
+  const vis = visibleTabs();
+  const used = new Set([].concat(...NAV_GROUPS_.map(g => g.tabs)));
+  const extra = vis.filter(t => !used.has(t.id)).map(t => t.id); // a tab added later still shows, in My Day
+  return NAV_GROUPS_.map((g, i) => Object.assign({}, g, { list: g.tabs.concat(i === 0 ? extra : []).map(id => vis.find(t => t.id === id)).filter(Boolean) })).filter(g => g.list.length);
+}
+function groupOfTab_(id) { return navGroups_().find(g => g.list.some(t => t.id === id)); }
+function goGroup_(gid) {
+  const g = navGroups_().find(x => x.id === gid);
+  if (!g) return;
+  const last = (STATE.groupLast || {})[gid];
+  setTab(g.list.some(t => t.id === last) ? last : g.list[0].id);
+}
+function groupChips_() {
+  const g = groupOfTab_(STATE.tab);
+  if (!g || g.list.length < 2) return '';
+  return `<div class="no-print lg:hidden flex flex-wrap gap-1.5">${g.list.map(t => `<button onclick="setTab('${t.id}')" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${STATE.tab === t.id ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${esc(t.label)}</button>`).join('')}</div>`;
+}
+
+/* Lists exactly as the page shows them, kept for the export of the same view. */
+const LAST_ = {};
+
+/* To check: dismiss old findings in one go, or turn a finding into a task. */
+const OLD_FINDING_DAYS_ = 14;
+function oldFindings_() {
+  const cut = addDays(serverToday(), -OLD_FINDING_DAYS_);
+  return (DB.insights || []).filter(x => insVerdict_(x) === 'To verify' && x.Key && isoOf(x.Date) && isoOf(x.Date) < cut);
+}
+async function bulkDismissOld_() {
+  const keys = oldFindings_().map(x => x.Key).slice(0, 150);
+  if (!keys.length) return toast('Nothing older than ' + OLD_FINDING_DAYS_ + ' days.');
+  if (!confirm(`Dismiss ${keys.length} findings older than ${OLD_FINDING_DAYS_} days? They stay in the Sheet.`)) return;
+  const before = {};
+  (DB.insights || []).forEach(x => { if (keys.includes(x.Key)) { before[x.Key] = x.Verification; x.Verification = 'Dismissed'; } });
+  render();
+  try {
+    const r = await apiCall('verifyInsight', { keys, verdict: 'Dismissed', note: 'Older than ' + OLD_FINDING_DAYS_ + ' days' });
+    if (Array.isArray(r.insights)) DB.insights = r.insights;
+    saveCache(); render();
+    toast(`Dismissed ${keys.length}`);
+  } catch (e) {
+    (DB.insights || []).forEach(x => { if (x.Key in before) x.Verification = before[x.Key]; });
+    render();
+    toast((/key missing|Which insight/i.test(e.message) ? 'This needs the v7.14 server update. ' : 'Not saved: ') + e.message, true);
+  }
+}
+function insightToTask_(key) {
+  const x = (DB.insights || []).find(r => r.Key === key);
+  if (!x) return;
+  openQuickAdd('followup');
+  const el = document.getElementById('qaItem');
+  if (el) el.value = [cleanIds_(x.Topic), cleanIds_(x.Suggestion) || cleanIds_(x.Finding)].filter(Boolean).join(': ').slice(0, 400);
+}
+
+/* Meetings: open items by the person who owes them, most overdue first. */
+function chaseList_() {
+  const today = serverToday();
+  const by = {};
+  // Read out in the meeting, so CM-private rows stay out even for the CM.
+  (DB.items || []).filter(i => isOpenItem(i) && !/^meeting$/i.test(String(i.Type || '').trim()) && String(i.PrivateToCM || '').toUpperCase() !== 'TRUE' && !isToDo_(i)).forEach(i => {
+    const p = String(i.WaitingOn || i.Owner || '').trim() || 'No owner';
+    (by[p] = by[p] || []).push(i);
+  });
+  return Object.keys(by).map(name => {
+    const items = by[name].sort((a, b) => String(dueOf_(a) || '9999').localeCompare(String(dueOf_(b) || '9999')));
+    return { name, items, late: items.filter(i => { const d = dueOf_(i); return d && d < today; }).length };
+  }).sort((a, b) => b.late - a.late || b.items.length - a.items.length || a.name.localeCompare(b.name));
+}
+function chaseBlock_() {
+  const list = chaseList_(), today = serverToday();
+  if (!list.length) return '';
+  return `<div class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div><h2 class="font-bold text-sm">Chase list for the meeting</h2><p class="text-xs txt-muted">Open items by the person who owes them, most overdue first.</p></div>
+      ${exportBtns_('chase')}
+    </div>
+    <div class="space-y-1.5">${list.map(p => `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">${esc(p.name)} <span class="txt-muted">· ${p.items.length} open</span>${p.late ? ` <span class="text-rose-400">· ${p.late} late</span>` : ''}</summary>
+      <div class="mt-2 space-y-1">${p.items.map(i => { const d = dueOf_(i); return `<div class="text-xs leading-snug">• <span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span> ${esc(cleanIds_(i.Item))}${d ? ` <span class="txt-muted">· due ${esc(fmtShort_(d))}</span>` : ''}${d && d < today ? ` <span class="text-rose-400 font-semibold">${daysBetween(d, today)}d late</span>` : ''}</div>`; }).join('')}</div>
+    </details>`).join('')}</div>
+  </div>`;
+}
+
+/* Analytics: work and documents charts. */
+const wkStart_ = iso => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
+function workCharts_() {
+  return `<div class="grid xl:grid-cols-2 gap-4">
+      <div class="card p-4"><h3 class="font-bold text-sm mb-1">Overdue open items by owner</h3><p class="text-[11px] txt-muted mb-2">Open items past their due date today.</p><div class="h-64"><canvas id="chartOverdue"></canvas></div></div>
+      <div class="card p-4"><h3 class="font-bold text-sm mb-1">Items due and closed each week</h3><p class="text-[11px] txt-muted mb-2">Weeks start on Sunday. Closed counts use the done date.</p><div class="h-64"><canvas id="chartWeekly"></canvas></div></div>
+      <div class="card p-4"><h3 class="font-bold text-sm mb-1">Submittal days: with the consultant and with us</h3><p class="text-[11px] txt-muted mb-2">Average days per submittal, by type, from the submittal matrix.</p><div class="h-64"><canvas id="chartSubDays"></canvas></div></div>
+      <div class="card p-4"><h3 class="font-bold text-sm mb-1">IRs and NCRs each month</h3><p class="text-[11px] txt-muted mb-2">From the QA/QC register, by issue date.</p><div class="h-64"><canvas id="chartQa"></canvas></div></div>
+    </div>`;
+}
+function mountWorkCharts_(baseOpts) {
+  ['o', 'w', 's', 'q'].forEach(k => { if (CHARTS[k]) { CHARTS[k].destroy(); delete CHARTS[k]; } });
+  const today = serverToday();
+  const open = teamSafe_((DB.items || []).filter(i => isOpenItem(i) && !/^meeting$/i.test(String(i.Type || '').trim())));
+  const own = {};
+  open.forEach(i => { const d = dueOf_(i); if (d && d < today) { const o = String(i.Owner || 'No owner').trim() || 'No owner'; own[o] = (own[o] || 0) + 1; } });
+  const owners = Object.keys(own).sort((a, b) => own[b] - own[a]).slice(0, 12);
+  const c1 = document.getElementById('chartOverdue');
+  if (c1) CHARTS.o = new Chart(c1, { type: 'bar', data: { labels: owners, datasets: [{ label: 'Overdue items', data: owners.map(o => own[o]), backgroundColor: '#ef4444', borderRadius: 4 }] },
+    options: Object.assign({}, baseOpts, { indexAxis: 'y', plugins: { legend: { display: false } } }) });
+
+  const weeks = []; let w = wkStart_(today);
+  for (let n = 0; n < 10; n++) { weeks.unshift(w); w = addDays(w, -7); }
+  const all = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim())));
+  const cnt = (f) => weeks.map(s => all.filter(i => { const d = f(i); return d && d >= s && d < addDays(s, 7); }).length);
+  const c2 = document.getElementById('chartWeekly');
+  if (c2) CHARTS.w = new Chart(c2, { type: 'bar', data: { labels: weeks.map(s => fmtShort_(s)), datasets: [
+    { label: 'Due that week', data: cnt(i => dueOf_(i)), backgroundColor: '#f59e0b', borderRadius: 4 },
+    { label: 'Closed that week', data: cnt(i => /done|closed/i.test(String(i.Status || '')) ? isoOf(i.DoneDate) : ''), backgroundColor: '#10b981', borderRadius: 4 }] }, options: baseOpts });
+
+  const types = {};
+  (DB.submittalMatrix || []).forEach(m => { const t = String(m.Type || 'Other').split('-')[0] || 'Other'; const x = types[t] = types[t] || { n: 0, c: 0, u: 0 }; x.n++; x.c += num(m.DaysWithConsultant); x.u += num(m.DaysWithUs); });
+  const tk = Object.keys(types).sort((a, b) => types[b].n - types[a].n).slice(0, 10);
+  const c3 = document.getElementById('chartSubDays');
+  if (c3) CHARTS.s = new Chart(c3, { type: 'bar', data: { labels: tk.map(t => `${t} (${types[t].n})`), datasets: [
+    { label: 'With consultant', data: tk.map(t => Math.round(types[t].c / types[t].n)), backgroundColor: '#3b82f6', borderRadius: 4 },
+    { label: 'With us', data: tk.map(t => Math.round(types[t].u / types[t].n)), backgroundColor: '#f59e0b', borderRadius: 4 }] },
+    options: Object.assign({}, baseOpts, { scales: { x: Object.assign({}, baseOpts.scales.x, { stacked: true }), y: Object.assign({}, baseOpts.scales.y, { stacked: true }) } }) });
+
+  const months = []; let m = today.slice(0, 7);
+  for (let n = 0; n < 12; n++) { months.unshift(m); const [y, mo] = m.split('-').map(Number); m = mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`; }
+  const qa = DB.qaqc || [];
+  const per = re => months.map(mm => qa.filter(r => re.test(String(r.Type || '') + ' ' + String(r.Ref || '')) && String(isoOf(r.Date) || '').slice(0, 7) === mm).length);
+  const c4 = document.getElementById('chartQa');
+  if (c4) CHARTS.q = new Chart(c4, { type: 'bar', data: { labels: months.map(mm => MON3_[Number(mm.slice(5)) - 1] + ' ' + mm.slice(2, 4)), datasets: [
+    { label: 'IR', data: per(/\bIR\b|IR-/i), backgroundColor: '#3b82f6', borderRadius: 4 },
+    { label: 'NCR', data: per(/NCR/i), backgroundColor: '#ef4444', borderRadius: 4 }] }, options: baseOpts });
+}
+
+/* Export column sets for the new lists. */
+const PC_COLS_ = [C_('Bill date', p => isoOf(p.BillDate) || p.BillDate), C_('Particulars', 'Particulars', 50), C_('Type', 'Type', 16), C_('Person', 'Person', 16),
+  C_('Amount RO', p => num(p.AmountRO)), C_('Payment status', 'PaymentStatus', 16), C_('Voucher', 'VoucherNo'), C_('Payment ref', 'PaymentRef', 16)];
+const INT_COLS_ = [C_('ID', 'ID', 10), C_('Package', 'Package', 22), C_('Other package', 'OtherPackage', 22), C_('Description', 'Description', 50), C_('Status', 'Status'),
+  C_('Flag', 'Flag', 14), C_('Needed by', r => isoOf(r.NeedBy) || r.NeedBy), C_('Days left', r => (r.DaysLeft !== '' && r.DaysLeft != null) ? num(r.DaysLeft) : ''), C_('Owner', 'Owner', 14), C_('Notes', 'Notes', 40)];
+const AUDIT_COLS_ = [C_('Severity', 'Severity'), C_('Discipline', 'Discipline', 14), C_('Ref', 'Ref', 24), C_('Finding', 'Title', 50), C_('Detail', 'Detail', 60), C_('Due', f => isoOf(f.Due) || f.Due),
+  C_('Status', 'Status'), C_('Cleared on', 'ClearedOn'), C_('Source', 'Evidence', 30), C_('First seen', 'FirstSeen')];
 </script>
 </body>
 </html>
