@@ -5,8 +5,8 @@
    - Data calls (Apps Script) and sign-in calls (Google / Firebase) are never cached.
    - push / notificationclick show the alerts the server sends (FCM data messages).
    Keep VERSION equal to PAGE_VERSION in index.html (the CSS check workflow tests it). */
-const VERSION = '7.15.0';
-const CACHE = 'p1206-cmd-v7.15.0';
+const VERSION = '7.16.0';
+const CACHE = 'p1206-cmd-v7.16.0';
 const SHELL = [
   './', './index.html', './manifest.json', './styles.css',
   './vendor/icons.js', './vendor/xlsx-lite.js', './vendor/firebase-app-compat.js', './vendor/firebase-auth-compat.js', './vendor/firebase-messaging-compat.js', './vendor/chart.umd.js',
@@ -62,7 +62,8 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const target = safeTarget(e.notification.data && e.notification.data.url);
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if (c.url.startsWith(self.registration.scope)) { return c.focus(); }
+    // v7.16: an open app gets the link (tab or item) and opens it itself
+    for (const c of list) if (c.url.startsWith(self.registration.scope)) { try { c.postMessage({ type: 'open', url: target }); } catch (err) {} return c.focus(); }
     return self.clients.openWindow(target);
   }));
 });

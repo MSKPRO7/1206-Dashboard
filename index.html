@@ -65,6 +65,8 @@
     @media (max-width: 640px) { .sys-drawer { top: auto; left: 0; width: 100vw; max-height: 85vh; border-left: 0; border-top: 1px solid #1e293b; border-radius: 18px 18px 0 0; } }
     .sys-input { width: 100%; background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 8px 10px; color: #e2e8f0; font-size: 14px; }
     @media (prefers-reduced-motion: reduce) { .sys-flow, .sys-pulse { animation: none; } }
+    /* v7.16: on phones lift only the two smallest text sizes a little; nothing goes above normal small text */
+    @media (max-width: 639px) { .text-\[9px\] { font-size: 10px; } .text-\[10px\] { font-size: 11px; } }
     @media print {
       .no-print { display: none !important; }
       body { background: #fff !important; color: #000 !important; padding: 0 !important; }
@@ -121,7 +123,7 @@
       <!-- Search -->
       <div class="relative flex-1 min-w-[150px] max-w-xs hidden sm:block">
         <i data-lucide="search" class="w-4 h-4 txt-muted absolute left-3 top-1/2 -translate-y-1/2"></i>
-        <input id="globalSearch" oninput="handleSearchDebounced(this.value)" placeholder="Search everything…" class="w-full pl-9 pr-3 py-2 text-xs rounded-xl card-sub outline-none focus:border-blue-500" />
+        <input id="globalSearch" oninput="handleSearchDebounced(this.value)" placeholder="Search all tabs…" class="w-full pl-9 pr-3 py-2 text-xs rounded-xl card-sub outline-none focus:border-blue-500" />
       </div>
 
       <!-- Right Actions -->
@@ -134,6 +136,9 @@
         </button>
         <button onclick="alertsButtonTap()" id="alertsBtn" class="hidden btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500" title="Phone alerts on this device">
           <i data-lucide="bell-off" id="alertsIcon" class="w-3.5 h-3.5 txt-muted"></i><span id="alertsLbl">Alerts: Off</span>
+        </button>
+        <button onclick="openSearch_()" class="md:hidden btn-touch px-2.5 rounded-xl card-sub" title="Search all tabs">
+          <i data-lucide="search" class="w-4 h-4"></i>
         </button>
         <button onclick="toggleTheme()" id="themeBtn" class="btn-touch px-2.5 rounded-xl card-sub flex items-center gap-1 text-xs font-semibold" title="Toggle Dark / Sunlight Mode">
           <i data-lucide="sun" class="w-4 h-4 text-amber-400"></i>
@@ -200,7 +205,7 @@
 <div id="signInScreen" class="no-print hidden fixed inset-0 z-[60] items-center justify-center p-4" style="background:var(--bg)">
   <div class="card p-6 max-w-sm w-full text-center space-y-4">
     <img src="./icons/icon-192.png" alt="Muttrah Square" width="56" height="56" class="h-14 w-14 mx-auto rounded-2xl object-cover shadow-lg" />
-    <h1 class="text-lg font-bold">Muttrah Square Command Center</h1>
+    <h1 class="text-lg font-bold">Muttrah Square · 1206 Dashboard</h1>
     <p class="text-sm txt-muted">Sign in with the Google account the Construction Manager added for you.</p>
     <div id="signInMsg" class="hidden p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs"></div>
     <button id="signInBtn" onclick="signInV7()" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Sign in with Google</button>
@@ -211,7 +216,7 @@
 
 <!-- v7 RELOAD BANNER -->
 <div id="reloadBanner" class="no-print hidden fixed top-0 inset-x-0 z-[70] p-2 text-center text-xs font-semibold bg-amber-500 text-slate-900">
-  A new Command Center version is ready. <button onclick="location.reload()" class="underline font-bold">Tap to update</button>
+  A new version of the 1206 Dashboard is ready. <button onclick="location.reload()" class="underline font-bold">Tap to update</button>
 </div>
 
 <!-- TOAST -->
@@ -226,7 +231,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.15.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.16.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -538,13 +543,48 @@ async function apiCall(action, payload, forceRefresh) {
 async function apiGet(action, params) { return apiCall(GET_TO_V7[action] || action, params || {}); }
 async function apiPost(action, payload) { return apiCall(action, payload || {}); }
 
+/* v7.16: lighter refresh. The page sends a hash of each section it already holds; the
+   server leaves out the sections that have not changed. A section is offered only if this
+   device has not changed it since it arrived (its fingerprint still matches). */
+function fp_(v) {
+  const s = JSON.stringify(v) || '';
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36) + ':' + s.length;
+}
+function deltaHave_() {
+  const have = {};
+  if (DB && DB.sectionHash && DB.sectionFp && DB.me && String(DB.me.email || '').toLowerCase() === myEmail()) {
+    Object.keys(DB.sectionHash).forEach(k => { if (DB[k] !== undefined && DB.sectionFp[k] && fp_(DB[k]) === DB.sectionFp[k]) have[k] = DB.sectionHash[k]; });
+  }
+  return { delta: true, have };
+}
+async function fetchBootstrap_() {
+  const params = Object.assign({}, BOOT_PARAMS, deltaHave_());
+  let raw = await apiGet('bootstrap', params);
+  if (Array.isArray(raw.same) && raw.same.length) {
+    if (raw.same.some(k => !DB || DB[k] === undefined)) raw = await apiGet('bootstrap', Object.assign({}, BOOT_PARAMS, { delta: true }));
+    else raw.same.forEach(k => { raw[k] = DB[k]; });
+  }
+  const fps = {};
+  Object.keys(raw.sectionHash || {}).forEach(k => {
+    if (raw[k] === undefined) return;
+    fps[k] = (raw.same || []).includes(k) && DB && DB.sectionFp && DB.sectionFp[k] ? DB.sectionFp[k] : fp_(raw[k]);
+  });
+  raw.sectionFp = fps;
+  delete raw.same;
+  return raw;
+}
+let LIVE_AT = 0;          // v7.16: time of the last good load from the server since the page opened
+let LIVE_ERR = '';        // why the last load failed (shown on the saved-copy label)
 async function loadBootstrap(silent) {
   if (!isReady()) { if (!CFG.url) renderDisconnected(); return; }
   setSyncing(true);
   try {
     if (myOps().some(o => o.status === 'pending')) await drainOutbox(); // v7.2: send this device's changes first
-    const data = mergeBootstrap(await apiGet('bootstrap', BOOT_PARAMS));
+    const data = mergeBootstrap(await fetchBootstrap_());
     DB = data;
+    LIVE_AT = Date.now(); LIVE_ERR = '';
     if (data.interfaces !== undefined) LEGACY_BACKEND = false; // the v7.2 server is live
     applyPendingToDb();
     saveCache();
@@ -559,8 +599,9 @@ async function loadBootstrap(silent) {
     render();
     if (!silent) toast('Loaded live v' + (DB.version || PAGE_VERSION) + ' data');
   } catch (err) {
+    LIVE_ERR = err.message || 'Could not reach the server';
     updateHeaderStatus('Offline / ' + err.message);
-    toast(err.message, true);
+    if (!silent || !DB) toast(DB ? 'Showing the saved copy. ' + err.message : err.message, true);
     if (!DB) renderDisconnected(err.message);
   } finally {
     setSyncing(false);
@@ -576,6 +617,7 @@ async function triggerLiveSync(force) {
     if (myOps().some(o => o.status === 'pending')) await drainOutbox();
     const data = mergeBootstrap(await apiPost('triggerSync', { lite: true, force: !!force }));
     DB = data;
+    LIVE_AT = Date.now(); LIVE_ERR = '';
     applyPendingToDb();
     saveCache();
     updateHeaderStatus();
@@ -594,14 +636,40 @@ function setSyncing(flag) {
   if (icon) icon.classList.toggle('animate-spin', flag);
 }
 
+/* v7.16: the header says plainly when the page shows a saved copy or data that has not been
+   updated for a while, and a tap on it tries again. */
+const STALE_MS_ = 3 * 3600000; // the sheet syncs hourly; three hours without one is worth a warning
+function stampMs_(v) {
+  const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+04:00`) : NaN;
+}
+function dataState_() {
+  if (!DB) return 'none';
+  if (!LIVE_AT || LIVE_ERR || navigator.onLine === false) return 'saved';
+  const ms = stampMs_(DB.lastSync);
+  return isFinite(ms) && Date.now() - ms > STALE_MS_ ? 'old' : 'live';
+}
 function updateHeaderStatus(errText) {
   const b = document.getElementById('connBadge');
   const l = document.getElementById('lastSyncLabel');
-  if (errText) { if (b) b.textContent = errText; if (l) l.textContent = errText; return; }
-  const stamp = (DB && DB.lastSync) ? `Last Updated: ${fmtStamp(DB.lastSync)}` : 'Connected';
+  if (errText && !DB) { if (b) b.textContent = errText; if (l) l.textContent = errText; return; }
+  const st = dataState_();
+  const when = DB && DB.lastSync ? fmtStamp(DB.lastSync) : '';
+  if (st === 'saved' || st === 'old') {
+    const txt = st === 'saved' ? `Saved copy · ${when || 'no time'}` : `Not updated since ${when}`;
+    if (b) b.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1"></span>${esc(st === 'saved' ? 'Saved copy' : 'Data is old')}`;
+    if (l) {
+      l.innerHTML = `<span class="text-amber-400 font-semibold">${esc(txt)}</span> · <span class="underline">Retry</span>`;
+      l.title = LIVE_ERR || (navigator.onLine === false ? 'This device is offline' : 'Tap to load the latest');
+      l.onclick = () => { LIVE_ERR = ''; loadBootstrap(false); };
+    }
+    return;
+  }
   if (b) b.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1"></span>Live v${esc((DB && DB.version) || PAGE_VERSION)}`;
-  if (l) l.textContent = stamp;
+  if (l) { l.textContent = when ? `Last Updated: ${when}` : 'Connected'; l.title = 'System health'; l.onclick = openHealth; }
 }
+window.addEventListener('online', () => updateHeaderStatus());
+window.addEventListener('offline', () => updateHeaderStatus());
 
 function toggleCommercial() {
   if (ME && !can('VIEW_COMMERCIAL')) return;
@@ -666,6 +734,7 @@ function setTab(id, subTab) {
   const grp = groupOfTab_(id);
   if (grp) { STATE.groupLast = STATE.groupLast || {}; STATE.groupLast[grp.id] = id; }
   if (subTab && id === 'engineering') STATE.engSubTab = subTab;
+  try { if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id); } catch (e) {}
   render();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -715,6 +784,12 @@ function render() {
   else if (STATE.tab === 'system') root.innerHTML = viewSystem();
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
   if (STATE.tab === 'engineering' && STATE.engSubTab === 'tracker' && (DB.trackerCurves || []).length) loadChartJs().then(() => setTimeout(mountTrackerChart, 30)).catch(() => {});
+  const failed = failedLoads_();
+  if (failed.length) root.insertAdjacentHTML('afterbegin', `<div class="no-print card-sub p-3 text-xs flex flex-wrap items-center justify-between gap-2 border border-amber-500/30">
+    <span class="flex items-center gap-2 text-amber-400 font-semibold"><i data-lucide="alert-triangle" class="w-4 h-4"></i>Couldn't load ${esc(failed.join(', '))}. Showing what is saved on this device.</span>
+    <button onclick="retryLoads_()" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold flex items-center gap-1.5"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Retry</button></div>`);
+  const sp = searchPanel_();
+  if (sp) root.insertAdjacentHTML('afterbegin', sp);
   const gchips = groupChips_();
   if (gchips) root.insertAdjacentHTML('afterbegin', gchips);
   if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
@@ -725,7 +800,7 @@ function renderDisconnected(err) {
   document.getElementById('appMain').innerHTML = `
     <div class="max-w-lg mx-auto mt-10 card p-6 text-center space-y-4">
       <div class="h-14 w-14 mx-auto rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center"><i data-lucide="plug" class="w-7 h-7"></i></div>
-      <h1 class="text-xl font-bold">Connect to 1206 Site Dashboard v7.2</h1>
+      <h1 class="text-xl font-bold">Connect to the 1206 Dashboard</h1>
       <p class="text-sm txt-muted">Enter the Web App URL once (the Construction Manager can send you a link that fills it in). Then sign in with Google.</p>
       ${err ? `<div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs">${esc(err)}</div>` : ''}
       <button onclick="openSetupModal()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm">Configure Backend API</button>
@@ -824,6 +899,8 @@ function viewToday() {
         <button onclick="window.print()" class="no-print px-3 py-1.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="printer" class="w-3.5 h-3.5"></i>Print</button>
       </div>
     </div>
+
+    ${siteNotesBlock_()}
 
     ${alerts.length ? `
     <div class="flex flex-wrap gap-2">
@@ -1825,7 +1902,7 @@ function complyClass_(v) {
 }
 function viewProcQuotes_() {
   const reqs = (DB.procRequests || []).slice().sort((a,b) => (isCivil_(b) ? 1 : 0) - (isCivil_(a) ? 1 : 0));
-  if (!reqs.length) return `<div class="card p-4 text-xs txt-muted">Quotations & Comply: no rows yet in <b>Proc_Requests</b>. Hit <b>Sync</b> after the v6 backend is live.</div>`;
+  if (!reqs.length) return `<div class="card p-4 text-xs txt-muted">Quotations & Comply: no rows yet in <b>Proc_Requests</b>. They show here after the next sync.</div>`;
   const quotes = DB.procQuotes || [];
   const comply = DB.procComply || [];
   const sel = STATE.procQRef && reqs.some(r => r.Ref === STATE.procQRef) ? STATE.procQRef : reqs[0].Ref;
@@ -2384,7 +2461,7 @@ function viewMomCheck_() {
             </tr>`).join('')}
           </tbody>
         </table>
-      </div>` : `<div class="p-4 text-xs txt-muted card-sub">No MoMs listed yet. Hit <b>Sync</b> after the v6 backend is live.</div>`}
+      </div>` : `<div class="p-4 text-xs txt-muted card-sub">No MoMs listed yet. They show here after the next sync.</div>`}
       ${chk.length ? `<div class="card-sub p-3 space-y-2">
         <div class="font-bold text-xs">Check points (${chk.length})</div>
         <div class="overflow-x-auto"><table class="w-full text-xs">
@@ -2500,7 +2577,7 @@ function viewFollowups() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Tasks & Follow-ups</h1>
-        <p class="text-xs txt-muted">Changes are saved on this device first and sent to the Sheet. Done needs a proof note or photo.</p>
+        <p class="text-xs txt-muted">${ME && !can('VIEW_CM_PRIVATE_INBOX') ? 'The items you are part of: yours, waiting on you, or added by you. ' : ''}Changes are saved on this device first and sent to the Sheet. Done needs a proof note or photo.</p>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">${exportBtns_('tasks')}
       ${canEdit() ? `<button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
@@ -2834,6 +2911,7 @@ function opsFor(type, id) { return myOps().filter(o => o.entityType === type && 
 function listFor(type) {
   if (!DB) return [];
   if (type === 'Interfaces') return DB.interfaces || (DB.interfaces = []);
+  if (type === 'Site_Notes') return DB.siteNotes || (DB.siteNotes = []); // v7.16
   return DB.items || (DB.items = []);
 }
 function findRow(type, id) { return listFor(type).find(r => String(r.ID) === String(id)); }
@@ -2877,6 +2955,7 @@ function applyOpLocal(op) {
   if (op.operation === 'create') {
     if (row) return;
     row = Object.assign({ ID: op.entityId, Status: 'Open', Version: 1, Updated: todayIso() }, op.changedFields);
+    if (op.entityType === 'Site_Notes') Object.assign(row, { Date: todayIso(), Time: new Date(op.made || Date.now()).toTimeString().slice(0, 5), By: (ME && ME.name) || myEmail(), Role: (ME && ME.role) || '' });
     list.unshift(row);
     return;
   }
@@ -2947,7 +3026,8 @@ function rejectOp(op, msg) {
 async function sendOp(op) {
   op.status = 'sending';
   try {
-    if (op.evidenceId && !op.changedFields.EvidenceUrl && !LEGACY_BACKEND) {
+    const urlField = op.entityType === 'Site_Notes' ? 'PhotoUrl' : 'EvidenceUrl'; // v7.16: a site note keeps its photo link as PhotoUrl
+    if (op.evidenceId && !op.changedFields[urlField] && !LEGACY_BACKEND) {
       const photo = await evGet(op.evidenceId);
       if (!photo) { rejectOp(op, 'The photo was lost on this device. Mark it Done again.'); return 'next'; }
       const up = await apiRaw('uploadEvidence', { evidenceId: op.evidenceId, base64Jpeg: photo, entityId: /^NEW-/.test(op.entityId) ? '' : op.entityId, operationId: op.operationId, deviceId: DEVICE_ID });
@@ -2956,7 +3036,7 @@ async function sendOp(op) {
         if (up.retryable || !up.code || up.code >= 500 || up.code === 401) { op.status = 'pending'; op.error = up.error || ''; return 'stop'; }
         rejectOp(op, up.error); return 'next';
       }
-      op.changedFields.EvidenceUrl = up.fileUrl;
+      op.changedFields[urlField] = up.fileUrl;
       outboxSave();
     }
     if (LEGACY_BACKEND) return await sendLegacy(op);
@@ -3145,7 +3225,22 @@ const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2
 const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.UpdatedAt) || isoOf(i.Updated);
 const isToDo_ = i => String(i.Group || '') === 'ToDo' || /^TD-\d+$/.test(String(i.ID || ''));
 const firstName = s => String(s || '').toLowerCase().replace(/mahmood/g, 'mahmoud').trim().split(/[\s,/]+/)[0] || '';
-function isMine(i) { return !ME || !ME.name || firstName(i.Owner) === firstName(ME.name); }
+/* v7.16: an Owner or WaitingOn can name several people ("Yuvaraj / Jahid") or a position
+   ("Planning", "Site"); each part counts. Same words as the server's ROLE_WORDS_V716_. */
+const ROLE_WORDS_ = { 'planning': 'Planning', 'planning engineer': 'Planning', 'project controls': 'Planning', 'site': 'Site', 'site team': 'Site', 'site engineer': 'Site', 'civil': 'Site', 'qs': 'QS', 'quantity surveyor': 'QS', 'qc': 'QC', 'quality': 'QC', 'quality control': 'QC', 'dc': 'DC', 'document control': 'DC', 'document controller': 'DC', 'mep': 'MEP', 'hse': 'HSE', 'safety': 'HSE', 'store': 'Store', 'stores': 'Store', 'store keeper': 'Store', 'storekeeper': 'Store', 'shop drawings': 'ShopDrawings', 'shopdrawings': 'ShopDrawings', 'contracts': 'Contracts', 'contract': 'Contracts', 'structural': 'Structural', 'pd': 'PD', 'gm': 'GM', 'cm': 'CM' };
+const NAME_ALIAS_ = { mahmood: 'mahmoud', saeed: 'said', vazeem: 'vaazeem' };
+const nameWords_ = s => String(s || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean).map(w => NAME_ALIAS_[w] || w);
+function namesMe_(field) {
+  if (!ME || !ME.name) return true;
+  const mine = nameWords_(ME.name).filter(w => w.length > 2);
+  return String(field || '').toLowerCase().split(/[,;/&]| and /).some(part => {
+    const key = part.replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (key && ROLE_WORDS_[key] && ROLE_WORDS_[key] === ME.role) return true;
+    const first = nameWords_(part)[0];
+    return !!first && (first === nameWords_(ME.name)[0] || mine.includes(first));
+  });
+}
+function isMine(i) { return namesMe_(i.Owner); }
 /* ---------- v7.13: hide mail and chat ids in text, read due dates written as text ---------- */
 const ID_RE_ = /\b(?:MAIL|WA|GEM|XC|INB)[-:][A-Za-z0-9][A-Za-z0-9_.:-]*/g;
 function cleanIds_(s) {
@@ -3839,7 +3934,7 @@ function briefItemLine_(l, today) {
   const note = it ? (/was due/i.test(l.text) ? '' : cleanIds_(l.text)) : '';
   return `<div class="card-sub rounded-xl p-2.5 flex items-start justify-between gap-2">
     <div class="min-w-0 space-y-1">
-      <div class="text-xs leading-snug">${l.ref && it ? `<span class="font-mono font-bold text-blue-400">${esc(l.ref)}</span> ` : ''}${esc(txt)}</div>
+      <div class="text-xs leading-snug">${l.ref && it ? `<button onclick="openItem_('${esc(it.ID)}')" class="font-mono font-bold text-blue-400 hover:underline">${esc(l.ref)}</button> ` : ''}${esc(txt)}</div>
       ${note && note !== txt ? `<div class="text-[11px] txt-muted">${esc(note)}</div>` : ''}
       ${it ? `<div class="text-[11px] txt-muted">${esc(it.Owner || '')}${due ? ` · due ${esc(fmtShort_(due))}` : ''}${!open ? ' · <span class="text-emerald-400 font-semibold">done since</span>' : (due && due < today ? ` · <span class="text-rose-400 font-semibold">${daysBetween(due, today)}d late</span>` : '')}</div>` : ''}
     </div>
@@ -3928,7 +4023,7 @@ function myDayLists_() {
   const me = firstName(ME && ME.name);
   const follow = all.filter(i => isOpenItem(i) && !snoozed(i) && match(i) && (
     (mineOf(i) && waitingOf_(i)) ||
-    (cm ? !mineOf(i) : (me && firstName(i.WaitingOn) === me))
+    (cm ? !mineOf(i) : (me && namesMe_(i.WaitingOn)))
   ));
   const groups = {};
   follow.forEach(i => { const p = String(mineOf(i) && i.WaitingOn ? i.WaitingOn : i.Owner || 'No owner').trim() || 'No owner'; (groups[p] = groups[p] || []).push(i); });
@@ -4499,6 +4594,12 @@ if (localStorage.getItem(LS_THEME) === 'sunlight') document.documentElement.clas
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // v7.16: an alert tapped while the app is open opens its tab or item here
+  navigator.serviceWorker.addEventListener('message', e => {
+    const d = e.data || {};
+    if (d.type !== 'open' || !d.url) return;
+    try { const u = new URL(d.url, location.href); if (u.origin === location.origin && u.hash) { if (location.hash === u.hash) { routeHash_(); if (DB) render(); } else location.hash = u.hash; } } catch (x) {}
+  });
   // v7.1: the page opens from the cache; when a new version is installed, offer a reload
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) document.getElementById('reloadBanner').classList.remove('hidden'); });
 }
@@ -4510,22 +4611,27 @@ if ('serviceWorker' in navigator) {
 let AUTH = null;
 
 async function firebaseConfigV7() {
-  // v7.0.1: always ask the backend first, so a fixed key reaches every device on the next open;
-  // the saved copy is used only when the backend can't be reached (offline).
+  // v7.16: start from the saved sign-in settings at once and check the server in the background;
+  // if the server has new settings they are saved and the update banner asks for one reload.
+  // (A rejected key still clears the saved copy, see keyErrorText.)
   const cached = JSON.parse(localStorage.getItem(LS_FBCFG) || 'null');
-  try {
-    const sep = CFG.url.includes('?') ? '&' : '?';
-    const res = await fetch(`${CFG.url}${sep}action=config`, { cache: 'no-store' });
-    const data = await res.json();
-    if (!data.ok || !data.firebase) throw new Error(data.error || 'Sign-in is not set up on the server yet.');
-    const fb = Object.assign({}, data.firebase, { apiKey: String(data.firebase.apiKey || '').trim().replace(/^["']|["']$/g, '') });
-    localStorage.setItem(LS_FBCFG, JSON.stringify(fb));
-    localStorage.setItem(LS_PUSHCFG, JSON.stringify(data.push || {}));
-    return fb;
-  } catch (err) {
-    if (cached && cached.apiKey) return cached;
-    throw err;
+  if (cached && cached.apiKey) {
+    fetchFirebaseConfig_().then(fb => {
+      if (fb.apiKey !== cached.apiKey || fb.projectId !== cached.projectId || fb.authDomain !== cached.authDomain) document.getElementById('reloadBanner').classList.remove('hidden');
+    }).catch(() => {});
+    return cached;
   }
+  return fetchFirebaseConfig_();
+}
+async function fetchFirebaseConfig_() {
+  const sep = CFG.url.includes('?') ? '&' : '?';
+  const res = await fetch(`${CFG.url}${sep}action=config`, { cache: 'no-store' });
+  const data = await res.json();
+  if (!data.ok || !data.firebase) throw new Error(data.error || 'Sign-in is not set up on the server yet.');
+  const fb = Object.assign({}, data.firebase, { apiKey: String(data.firebase.apiKey || '').trim().replace(/^["']|["']$/g, '') });
+  localStorage.setItem(LS_FBCFG, JSON.stringify(fb));
+  localStorage.setItem(LS_PUSHCFG, JSON.stringify(data.push || {}));
+  return fb;
 }
 
 function isKeyError(err) {
@@ -4606,12 +4712,14 @@ async function startAuthV7() {
       }
       hideSignIn();
       applyRoleUi();
-      if (DB) render();
+      if (DB) { render(); updateHeaderStatus(); }
       loadBootstrap(!!DB);
     });
   } catch (err) {
     renderNav();
-    renderDisconnected(err.message);
+    LIVE_ERR = err.message;
+    if (DB) { render(); updateHeaderStatus(); toast('Showing the saved copy. Sign-in could not start: ' + err.message, true); } // v7.16
+    else renderDisconnected(err.message);
   }
 }
 
@@ -4625,7 +4733,9 @@ async function startAuthV7() {
     STATE.date = rich.length ? rich[rich.length - 1] : ((DB.daily || []).slice(-1)[0]?.Date || todayIso());
     document.getElementById('datePicker').value = STATE.date;
   }
-  renderNav();
+  routeHash_();
+  if (DB) { render(); updateHeaderStatus(); } // v7.16: show the saved copy at once, before sign-in and the server answer
+  else renderNav();
   startAuthV7();
 })();
 /* ============================================================================
@@ -4738,7 +4848,9 @@ function navGroups_() {
   const vis = visibleTabs();
   const used = new Set([].concat(...NAV_GROUPS_.map(g => g.tabs)));
   const extra = vis.filter(t => !used.has(t.id)).map(t => t.id); // a tab added later still shows, in My Day
-  return NAV_GROUPS_.map((g, i) => Object.assign({}, g, { list: g.tabs.concat(i === 0 ? extra : []).map(id => vis.find(t => t.id === id)).filter(Boolean) })).filter(g => g.list.length);
+  // v7.16: roles without commercial access only see Audit there, so the group reads "Control"
+  const ctl = g => g.id === 'comm' && ME && !can('VIEW_COMMERCIAL') ? { label: 'Control', short: 'Control', icon: 'landmark' } : {};
+  return NAV_GROUPS_.map((g, i) => Object.assign({}, g, ctl(g), { list: g.tabs.concat(i === 0 ? extra : []).map(id => vis.find(t => t.id === id)).filter(Boolean) })).filter(g => g.list.length);
 }
 function groupOfTab_(id) { return navGroups_().find(g => g.list.some(t => t.id === id)); }
 function goGroup_(gid) {
@@ -4751,6 +4863,199 @@ function groupChips_() {
   const g = groupOfTab_(STATE.tab);
   if (!g || g.list.length < 2) return '';
   return `<div class="no-print lg:hidden flex flex-wrap gap-1.5">${g.list.map(t => `<button onclick="setTab('${t.id}')" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${STATE.tab === t.id ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${esc(t.label)}</button>`).join('')}</div>`;
+}
+
+/* ============================================================================
+   v7.16 SEARCH ACROSS TABS, LINKS THAT OPEN AN ITEM, LOAD RETRY
+   Search reads only the data already on this device, which the server has filtered
+   for this person's role; the CM-private filter is applied again for anyone but the CM.
+============================================================================ */
+const SEARCH_SRC_ = [
+  { tab: 'followups', label: 'Follow-ups', rows: () => teamSafe_(DB.items || []) },
+  { tab: 'interfaces', label: 'Interfaces', rows: () => DB.interfaces || [] },
+  { tab: 'records', label: 'Letters', rows: () => DB.letterLog || [] },
+  { tab: 'procurement', label: 'Procurement', rows: () => DB.procurement || [] },
+  { tab: 'engineering', sub: 'clock', label: 'Submittal clock', rows: () => DB.submittalClock || [] },
+  { tab: 'engineering', sub: 'tracker', label: 'Deliverables', rows: () => DB.deliverableTracker || [] },
+  { tab: 'engineering', sub: 'qaqc', label: 'QA/QC', rows: () => DB.qaqc || [] },
+  { tab: 'meetings', label: 'Meetings', rows: () => DB.meetings || [] },
+  { tab: 'today', label: 'Site notes', rows: () => DB.siteNotes || [] },
+  { tab: 'activities', label: 'Activities', rows: () => DB.activitiesMaster || [] },
+  { tab: 'expenses', label: 'Expenses', rows: () => (can('VIEW_PETTY_CASH') ? DB.pettyCash || [] : []) }
+];
+const hitId_ = r => String(r.ID || r.Ref || r.LatestRef || r.RefKey || r.ActivityID || '').trim();
+const hitText_ = r => cleanIds_(r.Item || r.Title || r.Subject || r.Description || r.Note || r.Particulars || r.ActivityName || r.Activity || r.Name || '');
+let HITS_ = [];
+function searchAll_(q, perSource) {
+  q = String(q || '').trim().toLowerCase();
+  if (!DB || q.length < 2) return [];
+  const vis = new Set(visibleTabs().map(t => t.id));
+  return SEARCH_SRC_.filter(src => vis.has(src.tab)).map(src => {
+    let rows = [];
+    try { rows = src.rows().filter(r => r && JSON.stringify(r).toLowerCase().includes(q)); } catch (e) { rows = []; }
+    return { src, count: rows.length, hits: rows.slice(0, perSource || 5).map(r => ({ src, id: hitId_(r), text: hitText_(r), done: /^(Done|Dropped|Closed)$/i.test(String(r.Status || '')) })) };
+  }).filter(g => g.count);
+}
+function hitLine_(h) {
+  const n = HITS_.push(h) - 1;
+  return `<button onclick="openHitN_(${n})" class="w-full text-left card-sub rounded-xl px-3 py-2 text-xs leading-snug hover:border-blue-500">
+    <span class="text-[11px] txt-muted">${esc(h.src.label)}</span> ${h.id ? `<span class="font-mono font-bold text-blue-400">${esc(h.id)}</span> ` : ''}${esc(h.text.slice(0, 140))}</button>`;
+}
+function searchPanel_() {
+  if (!STATE.search) return '';
+  HITS_ = [];
+  const groups = searchAll_(STATE.search, 3);
+  const total = groups.reduce((a, g) => a + g.count, 0);
+  const chips = groups.map(g => { const n = HITS_.push({ src: g.src, id: '', text: '' }) - 1; return `<button onclick="openHitN_(${n})" class="px-2.5 py-1 rounded-xl text-xs font-semibold border ${g.src.tab === STATE.tab ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${esc(g.src.label)} ${g.count}</button>`; }).join('');
+  const lines = [].concat(...groups.filter(g => g.src.tab !== STATE.tab).map(g => g.hits)).slice(0, 6).map(hitLine_).join('');
+  return `<div class="no-print card p-3 space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-xs font-semibold">Search “${esc(STATE.search)}” · ${total} found in all tabs</span>
+      <button onclick="clearSearch_()" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="x" class="w-3.5 h-3.5"></i>Clear</button></div>
+    ${chips ? `<div class="flex flex-wrap gap-1.5">${chips}</div>` : ''}
+    ${lines ? `<details><summary class="cursor-pointer text-[11px] txt-muted font-semibold">In other tabs</summary><div class="mt-2 space-y-1.5">${lines}</div></details>` : ''}
+  </div>`;
+}
+function setSearch_(q) {
+  STATE.search = String(q || '').trim().toLowerCase();
+  const el = document.getElementById('globalSearch');
+  if (el) el.value = q || '';
+}
+function clearSearch_() { setSearch_(''); render(); }
+function openHitN_(n) {
+  const h = HITS_[n];
+  if (!h) return;
+  if (h.id) return openRef_(h.src.tab, h.id, h.src.sub, h.done);
+  if (h.src.sub) STATE.engSubTab = h.src.sub;
+  setTab(h.src.tab, h.src.sub);
+}
+/* Open one record: its tab, filtered to it (the same filter the search box uses). */
+function openRef_(tab, id, sub, done) {
+  if (tab === 'followups') {
+    const it = (DB && DB.items || []).find(i => String(i.ID) === String(id));
+    STATE.itemFilter = (it ? !isOpenItem(it) : done) ? 'Done' : 'All Open';
+    STATE.itemOwner = 'All';
+  }
+  closeModal();
+  setSearch_(id);
+  setTab(tab, sub);
+}
+function openItem_(id) { openRef_('followups', id); }
+function openSearch_() {
+  HITS_ = [];
+  openModal('Search all tabs', `<input id="srchQ" oninput="searchModal_(this.value)" placeholder="Type a ref, name or word…" class="w-full p-2.5 rounded-xl card-sub text-sm outline-none focus:border-blue-500" value="${esc(STATE.search || '')}" />
+    <div id="srchRes" class="space-y-1.5"></div>`);
+  searchModal_(STATE.search || '');
+  setTimeout(() => { const el = document.getElementById('srchQ'); if (el) el.focus(); }, 50);
+}
+function searchModal_(q) {
+  const box = document.getElementById('srchRes');
+  if (!box) return;
+  HITS_ = [];
+  const groups = searchAll_(q, 8);
+  if (String(q || '').trim().length < 2) { box.innerHTML = '<div class="text-xs txt-muted">Type at least 2 letters.</div>'; return; }
+  if (!groups.length) { box.innerHTML = '<div class="text-xs txt-muted">Nothing found in the data on this device.</div>'; return; }
+  box.innerHTML = groups.map(g => `<div class="pt-1 text-[11px] font-bold uppercase txt-muted">${esc(g.src.label)} · ${g.count}</div>${g.hits.map(hitLine_).join('')}${g.count > g.hits.length ? (() => { const n = HITS_.push({ src: g.src, id: '', text: '' }) - 1; return `<button onclick="setSearch_(document.getElementById('srchQ').value);closeModal();openHitN_(${n})" class="text-[11px] text-blue-400 font-semibold">Show all ${g.count} in ${esc(g.src.label)}</button>`; })() : ''}`).join('');
+}
+
+/* Links: #tab or #tab/ID. The server's alert links use its own tab names (brief, tasks). */
+const HASH_TAB_ = { brief: 'myday', tasks: 'followups' };
+function routeHash_() {
+  const raw = String(location.hash || '').replace(/^#\/?/, '');
+  if (!raw) return false;
+  let parts;
+  try { parts = raw.split('/').map(decodeURIComponent); } catch (e) { return false; }
+  const tab = HASH_TAB_[parts[0]] || parts[0];
+  if (!TABS.some(t => t.id === tab)) return false;
+  const id = parts.slice(1).join('/').trim();
+  STATE.tab = tab;
+  if (id) {
+    if (tab === 'followups') {
+      const it = (DB && DB.items || []).find(i => String(i.ID) === id);
+      STATE.itemFilter = it && !isOpenItem(it) ? 'Done' : 'All Open';
+      STATE.itemOwner = 'All';
+    }
+    setSearch_(id);
+  }
+  return true;
+}
+window.addEventListener('hashchange', () => { if (routeHash_() && DB) { render(); window.scrollTo({ top: 0, behavior: 'instant' }); } });
+
+/* Data for this view that could not be loaded (offline or the server busy). */
+function failedLoads_() {
+  if (!DB) return [];
+  const out = missingTabs(VIEW_NEEDS[STATE.tab] || []).filter(failedRecently).map(k => TAB_LABEL[k] || k);
+  if (STATE.tab === 'myday' && WS_STATE.failedAt && Date.now() - WS_STATE.failedAt < 60000 && !DB.workspace) out.push('your My Day lists');
+  return out;
+}
+function retryLoads_() {
+  (VIEW_NEEDS[STATE.tab] || []).forEach(k => { delete TAB_FAILED_AT[k]; });
+  WS_STATE.failedAt = 0;
+  render();
+}
+
+/* ============================================================================
+   v7.16 SITE NOTES: a quick photo and note from site, seen by the whole team.
+   Saved through the same outbox as tasks, so it also works with no signal.
+============================================================================ */
+function siteNotesBlock_() {
+  if (!DB || DB.siteNotes === undefined) return '';
+  const q = STATE.search;
+  const notes = (DB.siteNotes || []).filter(n => String(n.Status || '') !== 'Hidden' && (!q || JSON.stringify(n).toLowerCase().includes(q)));
+  const add = canEdit() ? `<button onclick="openSiteNote_()" class="no-print btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"><i data-lucide="camera" class="w-4 h-4"></i>Add site note</button>` : '';
+  if (!notes.length && !add) return '';
+  const isCm = can('VIEW_CM_PRIVATE_INBOX');
+  const mine = n => isCm || (ME && String(n.By || '') === String(ME.name || ''));
+  const photo = u => /^https:\/\/(drive|docs)\.google\.com\//.test(String(u || '')) ? String(u) : '';
+  const row = n => {
+    const p = photo(n.PhotoUrl);
+    const pend = /^NEW-/.test(String(n.ID));
+    return `<div class="card-sub rounded-xl p-2.5 flex items-start justify-between gap-2">
+      <div class="min-w-0 space-y-1">
+        <div class="text-[11px] txt-muted">${esc(fmtShort_(isoOf(n.Date)) || n.Date || '')}${n.Time ? ' ' + esc(n.Time) : ''} · ${esc(n.By || '')}${n.Area ? ' · <span class="font-semibold">' + esc(n.Area) + '</span>' : ''}${pend ? ' · <span class="text-amber-400">sending</span>' : ''}</div>
+        <div class="text-xs leading-snug whitespace-pre-line">${esc(n.Note || '')}</div>
+        ${p ? `<a href="${esc(p)}" target="_blank" rel="noopener" class="text-[11px] text-blue-400 font-semibold underline">Open photo</a>` : ''}
+      </div>
+      ${mine(n) && !pend && canEdit() ? `<button onclick="hideSiteNote_('${esc(n.ID)}')" class="no-print shrink-0 text-[11px] txt-muted hover:underline">Remove</button>` : ''}
+    </div>`;
+  };
+  return `<details class="card p-4" ${STATE.notesOpen === false ? '' : 'open'} ontoggle="STATE.notesOpen=this.open">
+    <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">Site notes <span class="txt-muted font-normal text-xs">· last 30 days · ${notes.length}</span></h2>${add}</summary>
+    <div class="mt-3 space-y-1.5">${notes.length ? notes.slice(0, 12).map(row).join('') + (notes.length > 12 ? `<div class="text-[11px] txt-muted">Showing 12 of ${notes.length}. Search to find older ones.</div>` : '') : '<div class="text-xs txt-muted">No site notes yet. Add a photo or a short note from site for the team.</div>'}</div>
+  </details>`;
+}
+function openSiteNote_() {
+  if (!canEdit()) return;
+  openModal('Site note', `
+    <div><label class="text-xs font-semibold">Area or activity</label><input id="snArea" maxlength="80" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Pile cap P12, Zone B" /></div>
+    <div><label class="text-xs font-semibold">Note</label><textarea id="snNote" rows="3" maxlength="1500" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="What you saw or need"></textarea></div>
+    <div><label class="text-xs font-semibold flex items-center gap-1.5"><i data-lucide="camera" class="w-3.5 h-3.5"></i>Photo (optional)</label>
+      <input id="snPhoto" type="file" accept="image/*" onchange="previewSiteNote_(this)" class="w-full mt-1 text-xs" /></div>
+    <img id="snPrev" alt="Site photo" class="hidden w-full max-h-56 object-contain rounded-xl" />
+    <p class="text-[11px] txt-muted">The whole team sees site notes. The photo is made smaller on this device and sent when there is signal.</p>
+    <button onclick="submitSiteNote_()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs">Save note</button>`);
+}
+function previewSiteNote_(input) {
+  const f = input.files && input.files[0], img = document.getElementById('snPrev');
+  if (!f || !img) return;
+  img.src = URL.createObjectURL(f); img.classList.remove('hidden');
+}
+async function submitSiteNote_() {
+  const area = (document.getElementById('snArea').value || '').trim();
+  const note = (document.getElementById('snNote').value || '').trim();
+  const file = (document.getElementById('snPhoto').files || [])[0];
+  if (!note && !file) return toast('Add a note or a photo first.', true);
+  let evidenceId = '';
+  if (file) {
+    try { const data = await compressPhoto(file); evidenceId = newId(); await evPut(evidenceId, data); }
+    catch (e) { return toast(e.message, true); }
+  }
+  closeModal();
+  queueOp('Site_Notes', 'NEW-' + newId().slice(0, 8), 'create', { Area: area, Note: note || 'Photo' }, evidenceId);
+  toast('Site note saved');
+}
+function hideSiteNote_(id) {
+  if (!confirm('Remove this site note for everyone?')) return;
+  queueOp('Site_Notes', id, 'update', { Status: 'Hidden' });
 }
 
 /* Lists exactly as the page shows them, kept for the export of the same view. */
@@ -4818,7 +5123,7 @@ function chaseBlock_() {
       <div class="mt-2 space-y-1">${wait.map(f => `<div class="text-xs leading-snug">• ${esc(f.Title)} <span class="txt-muted">· ${esc(f.Ref || '')}${f.RespReply ? ' · ' + esc(f.RespReply) : ''} · check again ${esc(fmtShort_(f.RespReopen))}</span></div>`).join('')}</div>
     </details>` : ''}
     <div class="space-y-1.5">${list.map(p => `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">${esc(p.name)} <span class="txt-muted">· ${p.items.length} open</span>${p.late ? ` <span class="text-rose-400">· ${p.late} late</span>` : ''}</summary>
-      <div class="mt-2 space-y-1">${p.items.map(i => { const d = dueOf_(i); return `<div class="text-xs leading-snug">• <span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span> ${esc(cleanIds_(i.Item))}${d ? ` <span class="txt-muted">· due ${esc(fmtShort_(d))}</span>` : ''}${d && d < today ? ` <span class="text-rose-400 font-semibold">${daysBetween(d, today)}d late</span>` : ''}</div>`; }).join('')}</div>
+      <div class="mt-2 space-y-1">${p.items.map(i => { const d = dueOf_(i); return `<div class="text-xs leading-snug">• <button onclick="openItem_('${esc(i.ID)}')" class="font-mono font-bold text-blue-400 hover:underline">${esc(i.ID)}</button> ${esc(cleanIds_(i.Item))}${d ? ` <span class="txt-muted">· due ${esc(fmtShort_(d))}</span>` : ''}${d && d < today ? ` <span class="text-rose-400 font-semibold">${daysBetween(d, today)}d late</span>` : ''}</div>`; }).join('')}</div>
     </details>`).join('')}</div>
   </div>`;
 }
