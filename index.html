@@ -2577,7 +2577,7 @@ function viewFollowups() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Tasks & Follow-ups</h1>
-        <p class="text-xs txt-muted">Changes are saved on this device first and sent to the Sheet. Done needs a proof note or photo.</p>
+        <p class="text-xs txt-muted">${ME && !can('VIEW_CM_PRIVATE_INBOX') ? 'The items you are part of: yours, waiting on you, or added by you. ' : ''}Changes are saved on this device first and sent to the Sheet. Done needs a proof note or photo.</p>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">${exportBtns_('tasks')}
       ${canEdit() ? `<button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
