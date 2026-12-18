@@ -226,7 +226,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.14.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.14.1'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -652,7 +652,7 @@ function renderNav() {
 
 /* v7: tabs the signed-in role may open (the server also strips the data) */
 function visibleTabs() {
-  // v7.7.1: Expenses (petty cash) only for VIEW_PETTY_CASH: CM, PD, GM, Contracts, Planning, QS
+  // Expenses (petty cash) only for VIEW_PETTY_CASH (v7.14.1: CM, PD, GM, Store, Planning, QS)
   // v7.9: the System Monitor tab is CM only (never shown before the role is known)
   const pc = t => (t.id !== 'expenses' || can('VIEW_PETTY_CASH')) && (!t.cmOnly || (ME && ME.role === 'CM'));
   if (!ME || !Array.isArray(ME.allowedTabs)) return TABS.filter(pc);
@@ -2201,14 +2201,15 @@ function viewRecords() {
 }
 
 /* v7.7.1: Expenses tab (petty cash from the store Expenses file). Server strips pettyCash without VIEW_PETTY_CASH. */
-const PC_PAID_RE_ = /paid|settled|done|closed/i;
+const PC_PAID_RE_ = /\bpaid\b|settled|done|closed/i;
+const PC_UNPAID_RE_ = /\b(not|un)[\s-]*paid\b|\bunpaid\b|pending/i; // v7.14.1: "Not Paid" also contains "paid"
 function pcMonth_(d) { const m = String(d || '').match(/^(\d{4})-(\d{2})/); return m ? m[1] + '-' + m[2] : 'No date'; }
 function viewExpenses() {
-  if (!can('VIEW_PETTY_CASH') && ME) return `<div class="card p-6 text-center text-xs txt-muted">Expenses are shown to CM, PD, GM, Contracts, Planning and QS only.</div>`;
+  if (!can('VIEW_PETTY_CASH') && ME) return `<div class="card p-6 text-center text-xs txt-muted">Expenses are shown to CM, PD, GM, Store, Planning and QS only.</div>`;
   const all = DB.pettyCash || [];
   const q = STATE.search || '';
   const sum = arr => arr.reduce((s, p) => s + num(p.AmountRO), 0);
-  const isPaid = p => PC_PAID_RE_.test(String(p.PaymentStatus || ''));
+  const isPaid = p => !PC_UNPAID_RE_.test(String(p.PaymentStatus || '')) && PC_PAID_RE_.test(String(p.PaymentStatus || ''));
   const unpaid = all.filter(p => !isPaid(p));
   const months = [...new Set(all.map(p => pcMonth_(p.BillDate)))].sort().reverse();
   const thisMonth = months.find(m => m !== 'No date') || '';
@@ -2228,7 +2229,7 @@ function viewExpenses() {
   const tile = (label, val, cls) => `<div class="card-sub p-2.5"><div class="txt-muted truncate">${esc(label)}</div><div class="text-base font-extrabold ${cls || ''}">${val}</div></div>`;
   return `
     <div><h1 class="text-xl lg:text-2xl font-extrabold">Expenses</h1>
-      <p class="text-xs txt-muted">Petty cash bills from the 1206 store Expenses file in the Team Drive. Shown to CM, PD, GM, Contracts, Planning and QS only.</p></div>
+      <p class="text-xs txt-muted">Petty cash bills from the 1206 store Expenses file in the Team Drive. Shown to CM, PD, GM, Store, Planning and QS only.</p></div>
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
       ${tile('All bills', all.length + ' · ' + sum(all).toFixed(3) + ' RO')}
       ${tile('Not marked paid', unpaid.length + ' · ' + sum(unpaid).toFixed(3) + ' RO', unpaid.length ? 'text-amber-400' : '')}
