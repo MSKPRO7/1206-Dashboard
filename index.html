@@ -233,7 +233,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.18.1'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.19.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -264,6 +264,11 @@ let STATE = {
   itemOwner: 'All',
   engSubTab: 'radar', // radar | qaqc | conflicts | audit | clock | tracker | matrix | pqd | mom
   procQRef: '', // v6 selected request in Quotations & Comply
+  procQState: 'Open', // v7.19 Open | Finalized | All
+  procQType: 'All',
+  procQDisc: 'All',
+  procQOpen: '', // v7.19 expanded request row
+  ls: {}, // v7.19 list search boxes, by list
   engFilter: 'Bottlenecks',
   engType: 'All',
   engLatestOnly: true,
@@ -765,6 +770,7 @@ function render() {
   renderNav();
   if (!DB) { renderDisconnected(); lucide.createIcons(); return; }
   const root = document.getElementById('appMain');
+  const keep = keepUi_(); // v7.19: list search focus and scroll boxes survive a redraw
   const need = missingTabs(VIEW_NEEDS[STATE.tab] || []).filter(k => !failedRecently(k));
   if (need.length && isReady()) {
     const tab = STATE.tab;
@@ -796,6 +802,23 @@ function render() {
   if (gchips) root.insertAdjacentHTML('afterbegin', gchips);
   if (need.length && isReady()) root.insertAdjacentHTML('afterbegin', `<div class="card-sub p-2.5 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading ${esc(need.map(k => TAB_LABEL[k] || k).join(', '))}…</div>`);
   lucide.createIcons();
+  restoreUi_(keep);
+}
+/* v7.19: keep the caret in a list search box and the scroll of [data-keep-scroll] boxes across render() */
+function keepUi_() {
+  const ae = document.activeElement;
+  const focus = ae && ae.id && ae.id.indexOf('ls-') === 0 ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd } : null;
+  const scroll = {};
+  document.querySelectorAll('[data-keep-scroll]').forEach(el => { scroll[el.getAttribute('data-keep-scroll')] = el.scrollTop; });
+  return { focus, scroll };
+}
+function restoreUi_(k) {
+  if (!k) return;
+  Object.keys(k.scroll).forEach(id => { const el = document.querySelector(`[data-keep-scroll="${id}"]`); if (el) el.scrollTop = k.scroll[id]; });
+  if (k.focus) {
+    const el = document.getElementById(k.focus.id);
+    if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(k.focus.s, k.focus.e); } catch (e) {} }
+  }
 }
 
 function renderDisconnected(err) {
@@ -1410,6 +1433,7 @@ function procFilter_(all) {
     return bOk &&
       (STATE.procCat === 'All' || p.Category === STATE.procCat) &&
       (STATE.procType === 'All' || p.SourceType === STATE.procType) &&
+      lsMatch_('proc', p) &&
       (!STATE.search || JSON.stringify(p).toLowerCase().includes(STATE.search));
   }).sort((a,b) => {
     const rank = x => x.ActionBucket === 'To Raise / Expedite' ? 1
@@ -1491,9 +1515,10 @@ function viewProcurement() {
           ${cats.map(c => `<option value="${esc(c)}" ${STATE.procCat===c?'selected':''}>Cat: ${esc(c)}</option>`).join('')}
         </select>
       </div>
+      <div class="flex flex-wrap items-center gap-2">${listSearch_('proc', 'Search ref, item, remarks')} ${shownCount_(Math.min(filtered.length, 150), filtered.length > 150 ? filtered.length : all.length, filtered.length > 150 ? 'matching rows (first 150 shown)' : 'rows')}</div>
 
       ${filtered.length ? `
-      <div class="md:hidden space-y-2 max-h-[620px] overflow-y-auto pr-1">
+      <div data-keep-scroll="proc-m" class="md:hidden space-y-2 max-h-[620px] overflow-y-auto pr-1">
         ${filtered.slice(0, 150).map(p => `<div class="card-sub p-3 space-y-1.5 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0"><div class="font-mono font-bold break-all">${esc(p.Ref)}</div><div class="text-[10px] txt-muted">${esc(p.SourceType)} · ${esc(p.Category)} · ${esc(p.Date || '—')}</div></div>
@@ -1507,9 +1532,9 @@ function viewProcurement() {
           </div>
         </div>`).join('')}
       </div>
-      <div class="hidden md:block overflow-x-auto max-h-[520px] overflow-y-auto">
+      <div data-keep-scroll="proc" class="hidden md:block overflow-x-auto max-h-[520px] overflow-y-auto">
         <table class="w-full text-xs">
-          <thead><tr class="border-b bdr txt-muted text-left">
+          <thead class="sticky top-0 z-10" style="background:var(--surface)"><tr class="border-b bdr txt-muted text-left">
             <th class="py-2 pr-3">Bucket</th><th class="py-2 pr-3">Type & Ref</th><th class="py-2 pr-3">Item / Package</th><th class="py-2 pr-3">Date</th><th class="py-2 pr-3">PO / Bal / GRN</th><th class="py-2 pr-3">Age / Float</th><th class="py-2 text-right">Action</th>
           </tr></thead>
           <tbody class="divide-y bdr">
@@ -1701,6 +1726,7 @@ function radarFilter_(items) {
   return items.filter(e =>
     (STATE.engType === 'All' || e.type === STATE.engType) && (disc === 'All' || e.disc === disc) &&
     (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.status) : !isBottleneckStatus(e.status))) &&
+    lsMatch_('radar', e) &&
     (!STATE.search || JSON.stringify(e).toLowerCase().includes(STATE.search))
   ).sort((a, b) => b.aging - a.aging);
 }
@@ -1753,7 +1779,8 @@ function viewEngineering() {
             </select>
           </div>
         </div>
-        <div class="max-h-[680px] overflow-y-auto pr-1">${revAccordion_(filtered.slice(0, 200), 'No submittals match this filter.')}</div>
+        <div class="flex flex-wrap items-center gap-2">${listSearch_('radar', 'Search ref, title, status')} ${shownCount_(Math.min(filtered.length, 200), filtered.length > 200 ? filtered.length : items.length, filtered.length > 200 ? 'matching submittals (first 200 shown)' : 'submittals')}</div>
+        <div data-keep-scroll="radar" class="max-h-[680px] overflow-y-auto pr-1">${revAccordion_(filtered.slice(0, 200), 'No submittals match this filter.')}</div>
       </div>`;
   } else if (STATE.engSubTab === 'qaqc') {
     const qTypes = ['All', ...new Set(qaqc.map(q => q.Type).filter(Boolean))];
@@ -1902,82 +1929,167 @@ function complyClass_(v) {
   if (/comply|included|yes|ok/.test(s)) return 'bg-emerald-500/15 text-emerald-400';
   return '';
 }
-function viewProcQuotes_() {
-  const reqs = (DB.procRequests || []).slice().sort((a,b) => (isCivil_(b) ? 1 : 0) - (isCivil_(a) ? 1 : 0));
-  if (!reqs.length) return `<div class="card p-4 text-xs txt-muted">Quotations & Comply: no rows yet in <b>Proc_Requests</b>. They show here after the next sync.</div>`;
-  const quotes = DB.procQuotes || [];
-  const comply = DB.procComply || [];
-  const sel = STATE.procQRef && reqs.some(r => r.Ref === STATE.procQRef) ? STATE.procQRef : reqs[0].Ref;
-  const r = reqs.find(x => x.Ref === sel) || {};
-  const q = quotes.filter(x => x.Ref === sel);
-  const c = comply.filter(x => x.Ref === sel);
+/* v7.19: one list search box per long list (kept in STATE.ls, works with the header search too) */
+function listSearch_(key, placeholder) {
+  const v = (STATE.ls && STATE.ls[key]) || '';
+  return `<label class="no-print relative block w-full sm:w-64">
+    <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 txt-muted pointer-events-none"></i>
+    <input id="ls-${key}" type="search" value="${esc(v)}" placeholder="${esc(placeholder || 'Search this list')}" autocomplete="off"
+      oninput="lsInput_('${key}', this.value)" class="w-full pl-8 pr-2 py-1.5 rounded-xl text-xs card-sub focus:outline-none focus:ring-2 focus:ring-blue-500">
+  </label>`;
+}
+let LS_T_ = null;
+function lsInput_(key, val) {
+  STATE.ls = STATE.ls || {};
+  STATE.ls[key] = val;
+  clearTimeout(LS_T_);
+  LS_T_ = setTimeout(render, 200);
+}
+function lsMatch_(key, row) {
+  const q = String((STATE.ls && STATE.ls[key]) || '').trim().toLowerCase();
+  if (!q) return true;
+  const hay = JSON.stringify(row).toLowerCase();
+  return q.split(/\s+/).every(w => hay.includes(w));
+}
+function shownCount_(shown, total, what) {
+  return `<span class="text-[11px] txt-muted">${shown === total ? `${total} ${esc(what)}` : `Showing ${shown} of ${total} ${esc(what)}`}</span>`;
+}
+
+/* v7.19: Quotations & Comply. Open (default), Finalized (LPO or award recorded) or All;
+   search, Type and Discipline; one line per request, tap to see the comparison. */
+function isFinalized_(r) { return String(r.FinalState || '') === 'Finalized'; }
+function procQActionNeeded_(r) { return !isFinalized_(r) && !!(String(r.NextStep || '').trim() || r.CheckNote); }
+function sameVendor_(a, b) {
+  const x = String(a || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), y = String(b || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!x || !y) return false;
+  return x === y || x.includes(y) || y.includes(x) || x.split(' ')[0] === y.split(' ')[0];
+}
+function procQFilter_() {
+  const all = DB.procRequests || [];
+  const st = STATE.procQState || 'Open', ty = STATE.procQType || 'All', di = STATE.procQDisc || 'All';
+  const rows = all.filter(r =>
+    (st === 'All' || (st === 'Finalized' ? isFinalized_(r) : !isFinalized_(r))) &&
+    (ty === 'All' || String(r.Type || '') === ty) &&
+    (di === 'All' || (di === 'Civil' ? isCivil_(r) : String(r.Discipline || '') === di)) &&
+    lsMatch_('procq', r) && (!STATE.search || JSON.stringify(r).toLowerCase().includes(STATE.search)));
+  const age = r => num(r.TrackerAging) || (r.TrackerDate ? (Date.now() - new Date(r.TrackerDate).getTime()) / 864e5 : 0);
+  rows.sort((a, b) => (isFinalized_(a) ? 1 : 0) - (isFinalized_(b) ? 1 : 0)
+    || (procQActionNeeded_(b) ? 1 : 0) - (procQActionNeeded_(a) ? 1 : 0)
+    || age(b) - age(a)
+    || (isCivil_(b) ? 1 : 0) - (isCivil_(a) ? 1 : 0));
+  return rows;
+}
+function procQDetail_(r) {
+  const quotes = (DB.procQuotes || []).filter(x => x.Ref === r.Ref);
+  const c = (DB.procComply || []).filter(x => x.Ref === r.Ref);
   const vendors = [...new Set(c.map(x => x.Vendor).filter(Boolean))];
   const reqKeys = [];
   c.forEach(x => { const k = x.Sr + '|' + x.Requirement; if (!reqKeys.some(y => y.k === k)) reqKeys.push({ k, Sr: x.Sr, Requirement: x.Requirement, AHT: x.AHT_Requirement }); });
   const cell = (k, v) => (c.find(x => (x.Sr + '|' + x.Requirement) === k && x.Vendor === v) || {}).Value || '';
+  const selV = r.SelectedVendor || '';
+  const fin = isFinalized_(r);
+  const heavyMissing = !DB.procQuotes || !DB.procComply;
+  return `<div class="space-y-2.5 pt-1">
+    ${fin ? `<div class="p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs space-y-1">
+      <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i data-lucide="badge-check" class="w-3.5 h-3.5"></i>Finalized</div>
+      <div class="grid sm:grid-cols-2 gap-x-4 gap-y-0.5">
+        <div><span class="txt-muted">Selected vendor:</span> <b>${esc(selV || 'not recorded yet')}</b></div>
+        ${(r.FinalPrice || r.AwardValue) ? `<div><span class="txt-muted">${r.FinalPrice ? 'Final price' : 'Award value'}:</span> <b>${esc(r.FinalPrice || fmtNum(r.AwardValue))}</b></div>` : ''}
+        <div><span class="txt-muted">LPO / agreement:</span> <b>${esc(r.LPO_Ref || 'not recorded yet')}</b>${r.LPO_Date ? ' · ' + esc(r.LPO_Date) : ''}</div>
+        <div><span class="txt-muted">Evidence:</span> ${esc(r.FinalEvidence || '')}</div>
+      </div>
+      ${r.FinalNote ? `<div class="txt-muted">${esc(r.FinalNote)}</div>` : ''}
+    </div>` : ''}
+    ${r.CheckNote ? `<div class="p-2 rounded-xl border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-400">${esc(r.CheckNote)}</div>` : ''}
+    <div class="text-[11px] txt-muted">${esc(r.Type || '')}${r.Discipline ? ' · ' + esc(r.Discipline) : ''}${r.TrackerRef ? ' · tracker ' + esc(r.TrackerRef) + (r.TrackerAging ? ' (' + esc(r.TrackerAging) + 'd)' : '') : ''}${r.NextStep ? ' · Next: ' + esc(r.NextStep) : ''}${r.Notes ? ' · ' + esc(r.Notes) : ''}</div>
+    <div class="card-sub p-2.5 space-y-1.5">
+      <div class="font-bold text-xs">Quotations and versions (${quotes.length})</div>
+      ${quotes.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">
+        <thead><tr class="border-b bdr txt-muted text-left"><th class="py-1.5 pr-3">Vendor</th><th class="py-1.5 pr-3">Version</th><th class="py-1.5 pr-3">Date</th><th class="py-1.5 pr-3">Amount</th><th class="py-1.5 pr-3">Basis</th><th class="py-1.5 pr-3">Validity</th><th class="py-1.5 pr-3">Payment</th><th class="py-1.5">Scope notes</th></tr></thead>
+        <tbody class="divide-y bdr">${quotes.map(x => { const on = sameVendor_(x.Vendor, selV); return `<tr class="${on ? 'bg-emerald-500/10' : ''}">
+          <td class="py-1.5 pr-3 font-semibold whitespace-nowrap">${esc(x.Vendor)}${on ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[9px] font-bold">SELECTED</span>' : ''}</td>
+          <td class="py-1.5 pr-3 whitespace-nowrap">${esc(x.Version)}</td>
+          <td class="py-1.5 pr-3 whitespace-nowrap txt-muted">${esc(x.Date)}</td>
+          <td class="py-1.5 pr-3 whitespace-nowrap font-bold">${esc(x.Amount)} ${esc(x.Currency)}</td>
+          <td class="py-1.5 pr-3">${esc(x.Basis)}</td>
+          <td class="py-1.5 pr-3 ${/expir|ended|lapsed|not read/i.test(x.Validity) ? 'text-amber-400' : ''}">${esc(x.Validity)}</td>
+          <td class="py-1.5 pr-3">${esc(x.Payment)}</td>
+          <td class="py-1.5 txt-muted">${esc(x.ScopeNotes)}</td>
+        </tr>`; }).join('')}</tbody></table></div>` : `<div class="text-[11px] txt-muted">${heavyMissing ? 'Loading quotations…' : (fin && r.FromTracker ? 'Comparison not recorded yet for this award.' : 'No priced quotation recorded yet.')}</div>`}
+    </div>
+    ${vendors.length ? `<div class="card-sub p-2.5 space-y-1.5">
+      <div class="font-bold text-xs">Comply statement</div>
+      <div class="overflow-x-auto max-h-[420px] overflow-y-auto"><table class="text-xs table-fixed" style="min-width:${300 + 140 * vendors.length}px">
+        <colgroup><col style="width:36px"><col style="width:180px"><col style="width:150px">${vendors.map(() => '<col style="width:140px">').join('')}</colgroup>
+        <thead><tr class="border-b bdr txt-muted text-left align-bottom"><th class="py-1.5 pr-2 sticky left-0 z-10" style="background:var(--surface2)">Sr</th><th class="py-1.5 pr-3 sticky left-[36px] z-10" style="background:var(--surface2)">Requirement</th><th class="py-1.5 pr-3">AHT requirement</th>${vendors.map(v => `<th class="py-1.5 pr-3 ${sameVendor_(v, selV) ? 'text-emerald-400' : ''}"><div class="line-clamp-2" title="${esc(v)}">${esc(v)}${sameVendor_(v, selV) ? ' ✓' : ''}</div></th>`).join('')}</tr></thead>
+        <tbody class="divide-y bdr">${reqKeys.map(k => `<tr class="align-top">
+          <td class="py-1.5 pr-2 txt-muted sticky left-0" style="background:var(--surface2)">${esc(k.Sr)}</td>
+          <td class="py-1.5 pr-3 font-semibold sticky left-[36px]" style="background:var(--surface2)"><div class="line-clamp-3" title="${esc(k.Requirement)}">${esc(k.Requirement)}</div></td>
+          <td class="py-1.5 pr-3 txt-muted"><div class="line-clamp-3" title="${esc(k.AHT)}">${esc(k.AHT)}</div></td>
+          ${vendors.map(v => { const val = cell(k.k, v); return `<td class="py-1.5 pr-3 ${sameVendor_(v, selV) ? 'bg-emerald-500/5' : ''}"><div class="line-clamp-3 px-1.5 py-0.5 rounded ${complyClass_(val)}" title="${esc(val)}" onclick="this.classList.toggle('line-clamp-3')">${esc(val || '—')}</div></td>`; }).join('')}
+        </tr>`).join('')}</tbody></table></div>
+    </div>` : ''}
+  </div>`;
+}
+function viewProcQuotes_() {
+  const all = DB.procRequests || [];
+  if (!all.length) return `<div class="card p-4 text-xs txt-muted">Quotations & Comply: no rows yet in <b>Proc_Requests</b>. They show here after the next sync.</div>`;
+  const rows = procQFilter_();
+  const nOpen = all.filter(r => !isFinalized_(r)).length, nFin = all.length - nOpen;
+  const types = [...new Set(all.map(r => r.Type).filter(Boolean))].sort();
+  const discs = [...new Set(all.map(r => r.Discipline).filter(Boolean))].filter(d => !/^civil$/i.test(d)).sort();
+  const openRef = STATE.procQOpen || '';
+  const toggle = ref => `STATE.procQOpen=(STATE.procQOpen===${JSON.stringify(ref).replace(/"/g, '&quot;')}?'':${JSON.stringify(ref).replace(/"/g, '&quot;')});render()`;
+  const stageBadge = x => isFinalized_(x)
+    ? `<span class="inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border-emerald-500/30">Finalized</span>`
+    : `<span class="inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold leading-snug line-clamp-2 ${badgeClass(x.MailStage || x.TrackerStage)}" title="${esc(x.MailStage || x.TrackerStage || '')}">${esc(x.MailStage || x.TrackerStage || '—')}</span>`;
+  const price = x => isFinalized_(x) ? (x.FinalPrice || (x.AwardValue ? fmtNum(x.AwardValue) : '') || x.Lowest || '') : (x.Lowest || '');
+  const nextTxt = x => isFinalized_(x) ? (x.LPO_Ref ? 'LPO ' + x.LPO_Ref + (x.LPO_Date ? ' · ' + x.LPO_Date : '') : (x.FinalEvidence || '')) : (x.NextStep || '');
+  const nonCivil = x => isCivil_(x) ? '' : ' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold">NON-CIVIL</span>';
+  const sel = (id, cur, opts, setter) => `<select onchange="${setter}=this.value;render()" class="px-2 py-1.5 rounded-xl text-xs card-sub">${opts.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
 
   return `
     <div class="card p-4 space-y-3 border-l-4 border-l-blue-500">
       <div>
-        <h2 class="font-bold text-sm">Quotations & Comply Statement (civil first, ${reqs.length} requests)</h2>
-        <p class="text-[11px] txt-muted">From Proc_Requests, Proc_Quotes and Proc_Comply. Files sit in 1206 - iData > 03 - Analyze. Non-civil requests are marked.</p>
+        <h2 class="font-bold text-sm">Quotations & Comply Statement</h2>
+        <p class="text-[11px] txt-muted">Finalized only with an LPO, agreement or award on record. Tap a row for the comparison. Files sit in 1206 - iData > 03 - Analyze.</p>
       </div>
-      <div class="md:hidden space-y-2">
-        ${reqs.map(x => `<button onclick="STATE.procQRef=${JSON.stringify(x.Ref).replace(/"/g,'&quot;')};render()" class="w-full text-left card-sub p-3 space-y-1 text-xs ${x.Ref===sel?'ring-2 ring-blue-500':''} ${isCivil_(x)?'':'opacity-70'}">
-          <div class="flex items-start justify-between gap-2"><span class="font-mono font-bold break-all">${esc(x.Ref)}</span><span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(x.MailStage || x.TrackerStage)}">${esc(x.MailStage || x.TrackerStage || '—')}</span></div>
-          <div class="font-semibold">${esc(x.Item)}${isCivil_(x)?'':' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold">NON-CIVIL</span>'}</div>
-          <div class="txt-muted">${esc(x.Quotes || '0')} quotes${x.Vendors ? ' · ' + esc(x.Vendors) : ''}${x.Lowest ? ' · lowest <b>' + esc(x.Lowest) + '</b>' : ''}</div>
-          ${x.NextStep ? `<div class="line-clamp-2">Next: ${esc(x.NextStep)}</div>` : ''}
-        </button>`).join('')}
+      <div class="flex flex-wrap items-center gap-2">
+        ${chipRow_([['Open', `Open (${nOpen})`], ['Finalized', `Finalized (${nFin})`], ['All', `All (${all.length})`]], STATE.procQState || 'Open', 'STATE.procQState')}
+        ${sel('t', STATE.procQType || 'All', [['All', 'All types'], ...types.map(t => [t, t])], 'STATE.procQType')}
+        ${sel('d', STATE.procQDisc || 'All', [['All', 'All disciplines'], ['Civil', 'Civil'], ...discs.map(d => [d, d])], 'STATE.procQDisc')}
+        ${listSearch_('procq', 'Search ref, item, vendor, LPO')}
+        ${shownCount_(rows.length, all.length, 'requests')}
       </div>
-      <div class="hidden md:block overflow-x-auto">
-        <table class="w-full text-xs table-fixed">
-          <colgroup><col style="width:10%"><col style="width:18%"><col style="width:15%"><col style="width:16%"><col style="width:16%"><col style="width:25%"></colgroup>
-          <thead><tr class="border-b bdr txt-muted text-left">
-            <th class="py-2 pr-3">Ref</th><th class="py-2 pr-3">Item</th><th class="py-2 pr-3">Stage</th><th class="py-2 pr-3">Quotes</th><th class="py-2 pr-3">Lowest</th><th class="py-2 pr-3">Next step</th>
+      ${!rows.length ? `<div class="text-xs txt-muted p-3 card-sub">Nothing matches. Clear the search or pick All.</div>` : `
+      <div data-keep-scroll="procq" class="max-h-[520px] overflow-y-auto rounded-xl border bdr">
+        <div class="md:hidden divide-y bdr">
+          ${rows.map(x => `<div class="${isCivil_(x) ? '' : 'opacity-80'}">
+            <button onclick="${toggle(x.Ref)}" class="w-full text-left p-3 space-y-1 text-xs ${x.Ref === openRef ? 'bg-blue-500/10' : ''}">
+              <div class="flex items-start justify-between gap-2"><span class="font-mono font-bold break-all">${esc(x.Ref)}</span>${stageBadge(x)}</div>
+              <div class="font-semibold line-clamp-1">${esc(x.Item)}${nonCivil(x)}</div>
+              <div class="txt-muted line-clamp-1">${esc(x.Quotes || '0')} quotes${price(x) ? ' · ' + esc(price(x)) : ''}${nextTxt(x) ? ' · ' + esc(nextTxt(x)) : ''}${x.CheckNote ? ' · <span class="text-amber-400">check</span>' : ''}</div>
+            </button>
+            ${x.Ref === openRef ? `<div class="px-3 pb-3">${procQDetail_(x)}</div>` : ''}
+          </div>`).join('')}
+        </div>
+        <table class="hidden md:table w-full text-xs table-fixed">
+          <colgroup><col style="width:12%"><col style="width:26%"><col style="width:16%"><col style="width:8%"><col style="width:13%"><col style="width:25%"></colgroup>
+          <thead class="sticky top-0 z-10" style="background:var(--surface)"><tr class="border-b bdr txt-muted text-left">
+            <th class="py-2 px-2">Ref</th><th class="py-2 pr-3">Item</th><th class="py-2 pr-3">Stage</th><th class="py-2 pr-3">Quotes</th><th class="py-2 pr-3">Lowest / final</th><th class="py-2 pr-3">Next step / LPO</th>
           </tr></thead>
           <tbody class="divide-y bdr">
-            ${reqs.map(x => `<tr onclick="STATE.procQRef=${JSON.stringify(x.Ref).replace(/"/g,'&quot;')};render()" class="align-top cursor-pointer ${x.Ref===sel?'bg-blue-500/10':''} ${isCivil_(x)?'':'opacity-70'}">
-              <td class="py-2 pr-3 font-mono font-bold break-all">${esc(x.Ref)}${isCivil_(x)?'':' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold">NON-CIVIL</span>'}</td>
-              <td class="py-2 pr-3 font-semibold"><div class="line-clamp-2" title="${esc(x.Item)}">${esc(x.Item)}</div><div class="text-[10px] txt-muted font-normal line-clamp-2">${esc(x.Type)} · ${esc(x.Discipline)}${x.TrackerRef ? ' · tracker ' + esc(x.TrackerRef) + (x.TrackerAging ? ' (' + esc(x.TrackerAging) + 'd)' : '') : ''}</div></td>
-              <td class="py-2 pr-3"><span class="inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold leading-snug line-clamp-3 ${badgeClass(x.MailStage || x.TrackerStage)}" title="${esc(x.MailStage || x.TrackerStage || '')}">${esc(x.MailStage || x.TrackerStage || '—')}</span></td>
-              <td class="py-2 pr-3">${esc(x.Quotes || '0')}<div class="text-[10px] txt-muted line-clamp-2" title="${esc(x.Vendors)}">${esc(x.Vendors)}</div></td>
-              <td class="py-2 pr-3 font-semibold"><div class="line-clamp-3" title="${esc(x.Lowest || '')}">${esc(x.Lowest || '—')}</div></td>
-              <td class="py-2 pr-3"><div class="line-clamp-3" title="${esc(x.NextStep)}">${esc(x.NextStep)}</div>${x.Notes ? `<div class="text-[10px] txt-muted line-clamp-2" title="${esc(x.Notes)}">${esc(x.Notes)}</div>` : ''}</td>
-            </tr>`).join('')}
+            ${rows.map(x => `<tr onclick="${toggle(x.Ref)}" class="cursor-pointer ${x.Ref === openRef ? 'bg-blue-500/10' : ''} ${isCivil_(x) ? '' : 'opacity-80'}">
+              <td class="py-2 px-2 font-mono font-bold truncate" title="${esc(x.Ref)}"><i data-lucide="${x.Ref === openRef ? 'chevron-down' : 'chevron-right'}" class="w-3 h-3 inline -mt-0.5"></i> ${esc(x.Ref)}</td>
+              <td class="py-2 pr-3 font-semibold"><div class="truncate" title="${esc(x.Item)}">${esc(x.Item)}${nonCivil(x)}</div></td>
+              <td class="py-2 pr-3">${stageBadge(x)}</td>
+              <td class="py-2 pr-3">${esc(x.Quotes || '0')}</td>
+              <td class="py-2 pr-3 font-semibold"><div class="truncate" title="${esc(price(x))}">${esc(price(x) || '—')}</div></td>
+              <td class="py-2 pr-3"><div class="truncate" title="${esc(nextTxt(x))}">${esc(nextTxt(x))}${x.CheckNote ? ' <span class="text-amber-400 font-semibold">· check</span>' : ''}</div></td>
+            </tr>${x.Ref === openRef ? `<tr><td colspan="6" class="px-3 pb-3">${procQDetail_(x)}</td></tr>` : ''}`).join('')}
           </tbody>
         </table>
-      </div>
-
-      <div class="card-sub p-3 space-y-2">
-        <div class="font-bold text-xs">${esc(sel)} · quotations and versions (${q.length})</div>
-        ${q.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">
-          <thead><tr class="border-b bdr txt-muted text-left"><th class="py-1.5 pr-3">Vendor</th><th class="py-1.5 pr-3">Version</th><th class="py-1.5 pr-3">Date</th><th class="py-1.5 pr-3">Amount</th><th class="py-1.5 pr-3">Basis</th><th class="py-1.5 pr-3">Validity</th><th class="py-1.5 pr-3">Payment</th><th class="py-1.5">Scope notes</th></tr></thead>
-          <tbody class="divide-y bdr">${q.map(x => `<tr>
-            <td class="py-1.5 pr-3 font-semibold whitespace-nowrap">${esc(x.Vendor)}</td>
-            <td class="py-1.5 pr-3 whitespace-nowrap">${esc(x.Version)}</td>
-            <td class="py-1.5 pr-3 whitespace-nowrap txt-muted">${esc(x.Date)}</td>
-            <td class="py-1.5 pr-3 whitespace-nowrap font-bold">${esc(x.Amount)} ${esc(x.Currency)}</td>
-            <td class="py-1.5 pr-3">${esc(x.Basis)}</td>
-            <td class="py-1.5 pr-3 ${/expir|ended|lapsed|not read/i.test(x.Validity)?'text-amber-400':''}">${esc(x.Validity)}</td>
-            <td class="py-1.5 pr-3">${esc(x.Payment)}</td>
-            <td class="py-1.5 txt-muted">${esc(x.ScopeNotes)}</td>
-          </tr>`).join('')}</tbody></table></div>` : `<div class="text-[11px] txt-muted">No priced quotation recorded yet.</div>`}
-      </div>
-
-      ${vendors.length ? `<div class="card-sub p-3 space-y-2">
-        <div class="font-bold text-xs">${esc(sel)} · comply statement</div>
-        <p class="text-[10px] txt-muted">Long cells show two lines; tap or hover a cell to read all of it. Scroll sideways for more vendors.</p>
-        <div class="overflow-x-auto max-h-[520px] overflow-y-auto"><table class="text-xs table-fixed" style="min-width:${300 + 140 * vendors.length}px">
-          <colgroup><col style="width:36px"><col style="width:180px"><col style="width:150px">${vendors.map(() => '<col style="width:140px">').join('')}</colgroup>
-          <thead><tr class="border-b bdr txt-muted text-left align-bottom"><th class="py-1.5 pr-2 sticky left-0 z-10" style="background:var(--surface2)">Sr</th><th class="py-1.5 pr-3 sticky left-[36px] z-10" style="background:var(--surface2)">Requirement</th><th class="py-1.5 pr-3">AHT requirement</th>${vendors.map(v => `<th class="py-1.5 pr-3"><div class="line-clamp-2" title="${esc(v)}">${esc(v)}</div></th>`).join('')}</tr></thead>
-          <tbody class="divide-y bdr">${reqKeys.map(k => `<tr class="align-top">
-            <td class="py-1.5 pr-2 txt-muted sticky left-0" style="background:var(--surface2)">${esc(k.Sr)}</td>
-            <td class="py-1.5 pr-3 font-semibold sticky left-[36px]" style="background:var(--surface2)"><div class="line-clamp-3" title="${esc(k.Requirement)}">${esc(k.Requirement)}</div></td>
-            <td class="py-1.5 pr-3 txt-muted"><div class="line-clamp-3" title="${esc(k.AHT)}">${esc(k.AHT)}</div></td>
-            ${vendors.map(v => { const val = cell(k.k, v); return `<td class="py-1.5 pr-3"><div class="line-clamp-3 px-1.5 py-0.5 rounded ${complyClass_(val)}" title="${esc(val)}" onclick="this.classList.toggle('line-clamp-3')">${esc(val || '—')}</div></td>`; }).join('')}
-          </tr>`).join('')}</tbody></table></div>
-      </div>` : ''}
+      </div>`}
     </div>`;
 }
 
@@ -2322,7 +2434,7 @@ function viewControl() {
 function letterFilter_() {
   const book = STATE.recBook || 'All', q = STATE.search || '';
   const waiting = l => l.AgingDays !== '' && l.AgingDays != null;
-  return (DB.letterLog || []).filter(l => (book === 'All' || l.Book === book) && (!STATE.recReply || waiting(l)) && (!q || JSON.stringify(l).toLowerCase().includes(q)))
+  return (DB.letterLog || []).filter(l => (book === 'All' || l.Book === book) && (!STATE.recReply || waiting(l)) && lsMatch_('letters', l) && (!q || JSON.stringify(l).toLowerCase().includes(q)))
     .sort((a, b) => (waiting(b) ? num(b.AgingDays) + 10000 : 0) - (waiting(a) ? num(a.AgingDays) + 10000 : 0) || String(b.Date).localeCompare(String(a.Date)));
 }
 function viewRecords() {
@@ -2343,8 +2455,10 @@ function viewRecords() {
         <div class="flex flex-wrap items-start justify-between gap-2"><div><h2 class="font-extrabold text-base">Letter Log (${all.length})</h2>
           <p class="text-xs txt-muted">Letters out and in, EIs, SIs, events, NOCs and permits from the Team Drive Letter Log. ${nWait} incoming item${nWait === 1 ? '' : 's'} marked reply needed with no reply recorded.</p></div>${exportBtns_('letters')}</div>
         ${chipRow_(books.map(b => [b, b]), book, 'STATE.recBook')}
-        <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${STATE.recReply ? 'checked' : ''} onchange="STATE.recReply=this.checked;render()"> Only reply needed, no reply yet</label>
-        ${list.length ? `<div class="space-y-1.5 max-h-[620px] overflow-y-auto pr-1">${list.slice(0, 300).map(l => `<div class="card-sub p-2.5 text-xs space-y-1">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">${listSearch_('letters', 'Search ref, subject, party')}
+          <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${STATE.recReply ? 'checked' : ''} onchange="STATE.recReply=this.checked;render()"> Only reply needed, no reply yet</label>
+          ${shownCount_(Math.min(list.length, 300), list.length > 300 ? list.length : all.length, list.length > 300 ? 'matching letters (first 300 shown)' : 'letters')}</div>
+        ${list.length ? `<div data-keep-scroll="letters" class="space-y-1.5 max-h-[620px] overflow-y-auto pr-1">${list.slice(0, 300).map(l => `<div class="card-sub p-2.5 text-xs space-y-1">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0"><span class="font-mono font-bold break-all">${esc(l.Ref || '—')}</span> <span class="txt-muted">${esc(l.Book)} · ${esc(l.Date || '')}${l.Party ? ' · ' + esc(l.Party) : ''}</span></div>
             ${waiting(l) ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${num(l.AgingDays) > 7 ? badgeClass('overdue') : badgeClass('pending')}">No reply ${num(l.AgingDays)}d</span>` : (l.Status ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(l.Status)}">${esc(l.Status)}</span>` : '')}
@@ -2404,7 +2518,7 @@ function viewExpenses() {
   const typ = STATE.pcType || 'All';
   const list = all.filter(p => (st === 'all' || (st === 'unpaid' ? !isPaid(p) : isPaid(p)))
     && (mon === 'All' || pcMonth_(p.BillDate) === mon) && (typ === 'All' || (p.Type || 'Other') === typ)
-    && (!q || JSON.stringify(p).toLowerCase().includes(q)))
+    && lsMatch_('expenses', p) && (!q || JSON.stringify(p).toLowerCase().includes(q)))
     .sort((a, b) => String(b.BillDate || '').localeCompare(String(a.BillDate || '')));
   const groups = {};
   list.forEach(p => { const m = pcMonth_(p.BillDate); (groups[m] = groups[m] || []).push(p); });
@@ -2427,7 +2541,8 @@ function viewExpenses() {
       ${chipRow_([['All', 'All months']].concat(months.slice(0, 8).map(m => [m, m])), mon, 'STATE.pcMonth')}
       ${types.length > 1 ? chipRow_([['All', 'All types']].concat(types.map(t => [t, t])), typ, 'STATE.pcType') : ''}
       ${typeTop.length ? `<div class="flex flex-wrap gap-1.5 text-[11px]">${typeTop.map(([t, v]) => `<span class="px-2 py-1 rounded-lg card-sub"><span class="txt-muted">${esc(t)}</span> <b>${v.toFixed(3)}</b></span>`).join('')}</div>` : ''}
-      ${list.length ? `<div class="space-y-3 max-h-[640px] overflow-y-auto pr-1">${Object.keys(groups).sort().reverse().map(m => `<div class="space-y-1.5">
+      <div class="flex flex-wrap items-center gap-2">${listSearch_('expenses', 'Search item, person, voucher')} ${shownCount_(list.length, all.length, 'bills')}</div>
+      ${list.length ? `<div data-keep-scroll="expenses" class="space-y-3 max-h-[640px] overflow-y-auto pr-1">${Object.keys(groups).sort().reverse().map(m => `<div class="space-y-1.5">
         <div class="flex items-center justify-between text-[11px] font-bold txt-muted px-1"><span>${esc(m)}</span><span>${groups[m].length} bills · ${sum(groups[m]).toFixed(3)} RO</span></div>
         ${groups[m].slice(0, 300).map(p => `<div class="card-sub p-2.5 text-xs flex items-start justify-between gap-2 border-l-4 ${isPaid(p) ? 'border-emerald-500/60' : 'border-amber-500/70'}">
           <div class="min-w-0"><div class="font-semibold line-clamp-2" title="${esc(p.Particulars)}">${esc(p.Particulars || '—')}</div>
@@ -2557,6 +2672,7 @@ function tasksFilter_() {
   let list = all.filter(i =>
     itemFilterMatch(i, STATE.itemFilter, today) &&
     (STATE.itemOwner === 'All' || i.Owner === STATE.itemOwner) &&
+    lsMatch_('tasks', i) &&
     (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search)) &&
     (!isDoneView || ((!dFrom || doneIso_(i) >= dFrom) && (!dTo || (doneIso_(i) && doneIso_(i) <= dTo))))
   );
@@ -2604,7 +2720,8 @@ function viewFollowups() {
       ${dFrom || dTo ? `<button onclick="STATE.doneFrom='';STATE.doneTo='';render()" class="px-2.5 py-1 rounded-lg card-sub font-semibold">All dates</button>` : ''}
       <span class="ml-auto txt-muted">${doneShown} done${doneShown > 300 ? ', newest 300 shown' : ''} · search box filters too</span>
     </div>` : ''}
-    <div class="space-y-2.5">
+    <div class="flex flex-wrap items-center gap-2">${listSearch_('tasks', 'Search ID, title, owner, note')} ${shownCount_(list.length, isDoneView ? doneShown : all.filter(x => itemFilterMatch(x, STATE.itemFilter, today)).length, 'tasks')}</div>
+    <div data-keep-scroll="tasks" class="space-y-2.5 max-h-[720px] overflow-y-auto pr-1">
       ${list.map(i => itemCard_(i, today, kids)).join('') || '<div class="card p-8 text-center text-xs txt-muted">No tasks match this filter.</div>'}
     </div>
   `;
@@ -2773,7 +2890,8 @@ function viewMeetings() {
    for review, by owner. After it: Close (the minutes say so) or Carry, nothing moves on its own. */
 function meetingPointsBlock_() {
   const P = meetingPts_(), today = P.today;
-  const q = STATE.search, match = i => !q || JSON.stringify(i).toLowerCase().includes(q);
+  const lq = String((STATE.ls && STATE.ls.mtg) || '').trim();
+  const q = STATE.search || lq, match = i => (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search)) && lsMatch_('mtg', i);
   const confirm = P.toConfirm.filter(match), undecided = P.undecided.filter(match);
   const conf = new Set(P.toConfirm.map(i => i.ID));
   const waiting = P.reported.filter(i => !conf.has(i.ID)).filter(match);
@@ -2796,6 +2914,8 @@ function meetingPointsBlock_() {
       ${cm ? `<button onclick="openAddMomPoint_()" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-4 h-4"></i> Add MoM point</button>` : ''}
     </div>
     <div class="text-[11px] txt-muted">Report closed with proof. It closes when the next minutes record it.${cm ? ' After each meeting, mark every point Close or Carry.' : ''}</div>
+    ${P.all.length ? `<div class="flex flex-wrap items-center gap-2">${listSearch_('mtg', 'Search ID, point, owner, MoM')} ${lq ? shownCount_(confirm.length + undecided.length + review.length + waiting.length, P.all.length, 'points') : ''}</div>` : ''}
+    <div data-keep-scroll="mtg" class="space-y-3 max-h-[720px] overflow-y-auto pr-1">
     ${sec('Confirm in the minutes', confirm, 'bg-emerald-500/15 text-emerald-400', cm ? 'Reported closed before the last meeting. Close each one the minutes record.' : '', true)}
     ${sec('Not marked after the last meeting', undecided, 'bg-rose-500/15 text-rose-400', cm ? 'Close or Carry each one.' : '', undecided.length <= 8)}
     ${cm && canEdit() && undecided.length > 1 ? `<button onclick="carryAll_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Carry all ${undecided.length} not marked to ${esc(fmtShort_(P.next))}</button>` : ''}
@@ -2803,6 +2923,7 @@ function meetingPointsBlock_() {
       ${owners.map(o => `<details class="card-sub rounded-xl p-3" ${owners.length === 1 || q ? 'open' : ''}><summary class="cursor-pointer text-xs font-semibold">${esc(o)} <span class="txt-muted">· ${byOwner[o].length}</span></summary><div class="mt-2 space-y-2">${cards(byOwner[o])}</div></details>`).join('')}</div>` : ''}
     ${sec('Reported closed, waiting for the minutes', waiting, 'bg-slate-500/15', '', false)}
     ${!P.all.length ? '<div class="text-xs txt-muted">No open meeting points.</div>' : ''}
+    </div>
   </div>`;
 }
 function openAddMomPoint_() {
