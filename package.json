@@ -1,7 +1,7 @@
 {
   "name": "1206-dashboard",
   "private": true,
-  "version": "7.9.0",
+  "version": "7.13.0",
   "description": "1206 Muttrah Square Command Center page. Run npm run build:css after changing classes in index.html.",
   "scripts": {
     "build:css": "tailwindcss -c tailwind.config.js -i src/tailwind.css -o styles.css --minify"

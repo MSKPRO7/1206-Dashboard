@@ -14,6 +14,7 @@
   <!-- v7.1: everything below is served from this site (no CDNs). Chart.js loads only when a chart opens. -->
   <link rel="stylesheet" href="./styles.css" />
   <script src="./vendor/icons.js"></script>
+  <script src="./vendor/xlsx-lite.js"></script>
   <!-- v7 sign-in: Firebase Auth compat SDK 10.14.1, copied from the npm package -->
   <script src="./vendor/firebase-app-compat.js"></script>
   <script src="./vendor/firebase-auth-compat.js"></script>
@@ -225,7 +226,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.12.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.13.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -1316,19 +1317,8 @@ function mountSCurveChart() {
 /* ============================================================================
    VIEW 3: PROCUREMENT CONTROL (PENDING VS TO RAISE VS LONG-LEAD GATES)
 ============================================================================ */
-function viewProcurement() {
-  const all = DB.procurement || [];
-  const lookProc = (DB.scheduleLookahead || []).filter(r => r.Category === 'Procurement' && ['Overdue','Now','Next 30d','31-60d'].includes(lookWindow(r)));
-
-  const cntPending = all.filter(p => p.ActionBucket === 'Pending with Procurement').length;
-  const cntMas = all.filter(p => p.ActionBucket === 'MAS-Blocking MR').length;
-  const cntRaise = all.filter(p => p.ActionBucket === 'To Raise / Expedite').length;
-  const cntDeliv = all.filter(p => p.ActionBucket === 'PO Issued / Pending Delivery').length;
-  const cntClosed = all.filter(p => /closed|awarded|delivered/i.test(p.ActionBucket) && p.ActionBucket !== 'PO Issued / Pending Delivery').length;
-
-  const cats = ['All', ...new Set(all.map(p => p.Category).filter(Boolean))];
-  const types = ['All', ...new Set(all.map(p => p.SourceType).filter(Boolean))];
-  const filtered = all.filter(p => {
+function procFilter_(all) {
+  return all.filter(p => {
     const bOk = STATE.procBucket === 'All' ? true
               : STATE.procBucket === 'Actionable' ? !['Awarded / Closed','Delivered / Closed'].includes(p.ActionBucket)
               : p.ActionBucket === STATE.procBucket;
@@ -1346,6 +1336,20 @@ function viewProcurement() {
     if (a.SourceType === 'MAS-Float' && b.SourceType === 'MAS-Float') return num(a.AgingDays) - num(b.AgingDays);
     return num(b.AgingDays) - num(a.AgingDays);
   });
+}
+function viewProcurement() {
+  const all = DB.procurement || [];
+  const lookProc = (DB.scheduleLookahead || []).filter(r => r.Category === 'Procurement' && ['Overdue','Now','Next 30d','31-60d'].includes(lookWindow(r)));
+
+  const cntPending = all.filter(p => p.ActionBucket === 'Pending with Procurement').length;
+  const cntMas = all.filter(p => p.ActionBucket === 'MAS-Blocking MR').length;
+  const cntRaise = all.filter(p => p.ActionBucket === 'To Raise / Expedite').length;
+  const cntDeliv = all.filter(p => p.ActionBucket === 'PO Issued / Pending Delivery').length;
+  const cntClosed = all.filter(p => /closed|awarded|delivered/i.test(p.ActionBucket) && p.ActionBucket !== 'PO Issued / Pending Delivery').length;
+
+  const cats = ['All', ...new Set(all.map(p => p.Category).filter(Boolean))];
+  const types = ['All', ...new Set(all.map(p => p.SourceType).filter(Boolean))];
+  const filtered = procFilter_(all);
 
   return `
     <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -1353,6 +1357,7 @@ function viewProcurement() {
         <h1 class="text-xl lg:text-2xl font-extrabold">Procurement Control & Long-Lead Radar</h1>
         <p class="text-xs txt-muted">Live from <b>1206 - Procurement Track</b> (XPE MRs, Work Packages, MAS Float) + Impacted Schedule PO/LOI Gates</p>
       </div>
+      ${exportBtns_('procurement')}
     </div>
 
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -1583,7 +1588,7 @@ function radarItems_() {
     const revOf = (r, i) => { const m = String(r.Ref || '').trim().match(/(R|REV\.?\s*)(\d+)$/i); return m ? 'R' + +m[2] : 'R' + i; };
     return {
       key: 'eng|' + k, ref: base, type: latest.Type, disc: latest.Discipline, desc: latest.Title,
-      revs: rows.map((r, i) => ({ rev: revOf(r, i), sub: r.SubmittedDate, reply: r.ResponseDate, status: r.Status, link: r.DriveLink })),
+      revs: rows.map((r, i) => ({ ref: r.Ref, rev: revOf(r, i), sub: r.SubmittedDate, reply: r.ResponseDate, status: r.Status, link: r.DriveLink })),
       status: latest.Status, court: t.Court || '', courtDays: t.Court && t.Court !== 'Closed' ? t.DaysInCourt : '',
       link: latest.DriveLink, aging: num(latest.AgingDays),
       meta: { bl: a ? String(a.BL_Finish || a.BL_Start || '').slice(0, 10) : '', eot2: '', vendor: '', float: a ? a.TotalFloatDays : '', crit: a ? a.FloatFlag : '', act: act }
@@ -1606,6 +1611,15 @@ function pqdItems_(list) {
   });
 }
 
+function radarFilter_(items) {
+  const disc = STATE.engDisc || 'All';
+  return items.filter(e =>
+    (STATE.engType === 'All' || e.type === STATE.engType) && (disc === 'All' || e.disc === disc) &&
+    (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.status) : !isBottleneckStatus(e.status))) &&
+    (!STATE.search || JSON.stringify(e).toLowerCase().includes(STATE.search))
+  ).sort((a, b) => b.aging - a.aging);
+}
+function qaqcFilter_() { return (DB.qaqc || []).filter(q => (STATE.qaType === 'All' || q.Type === STATE.qaType) && (!STATE.search || JSON.stringify(q).toLowerCase().includes(STATE.search))); }
 function viewEngineering() {
   const engAll = DB.engineering || [];
   const eng = STATE.engLatestOnly ? engAll.filter(e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE') : engAll;
@@ -1633,11 +1647,7 @@ function viewEngineering() {
     const types = ['All', ...new Set(items.map(e => e.type).filter(Boolean))];
     const discs = ['All', ...new Set(items.map(e => e.disc).filter(Boolean))].sort((a, b) => a === 'All' ? -1 : b === 'All' ? 1 : a.localeCompare(b));
     const disc = STATE.engDisc || 'All';
-    const filtered = items.filter(e =>
-      (STATE.engType === 'All' || e.type === STATE.engType) && (disc === 'All' || e.disc === disc) &&
-      (STATE.engFilter === 'All' || (STATE.engFilter === 'Bottlenecks' ? isBottleneckStatus(e.status) : !isBottleneckStatus(e.status))) &&
-      (!STATE.search || JSON.stringify(e).toLowerCase().includes(STATE.search))
-    ).sort((a, b) => b.aging - a.aging);
+    const filtered = radarFilter_(items);
 
     const k = DB.scheduleKpi || {};
     body = `
@@ -1662,7 +1672,7 @@ function viewEngineering() {
       </div>`;
   } else if (STATE.engSubTab === 'qaqc') {
     const qTypes = ['All', ...new Set(qaqc.map(q => q.Type).filter(Boolean))];
-    const qFilt = qaqc.filter(q => (STATE.qaType === 'All' || q.Type === STATE.qaType) && (!STATE.search || JSON.stringify(q).toLowerCase().includes(STATE.search)));
+    const qFilt = qaqcFilter_();
     body = `
       <div class="card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1785,6 +1795,11 @@ function viewEngineering() {
     <div class="flex flex-wrap gap-2">
       ${subTabs.map(t => `<button onclick="STATE.engSubTab='${t.id}';render()" class="px-3.5 py-2 rounded-xl text-xs font-bold border ${STATE.engSubTab===t.id?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${esc(t.label)}</button>`).join('')}
     </div>
+    <div class="no-print flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] txt-muted">${EXPORTS_[STATE.engSubTab] ? 'Excel and Print take this list as filtered below.' : 'Excel and Print work on the submittal lists.'}</span>
+      <div class="flex flex-wrap items-center gap-1.5">${EXPORTS_[STATE.engSubTab] ? exportBtns_(STATE.engSubTab) : ''}
+        <button onclick="runExport_('allsub','xlsx')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white flex items-center gap-1"><i data-lucide="download" class="w-3.5 h-3.5"></i>All submittals (Excel)</button></div>
+    </div>
     ${body}
   `;
 }
@@ -1895,10 +1910,14 @@ function chipRow_(items, cur, setter) {
 }
 function openLink_(url) { return url && /^https:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : ''; }
 
+function clockFilter_() {
+  const court = STATE.clockCourt || 'All';
+  return (DB.submittalClock || []).filter(c => (court === 'All' || (c.Court || 'With Consultant') === court) && (!STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search)));
+}
 function viewSubmittalClock_() {
   const rowsAll = DB.submittalClock || [];
   const court = STATE.clockCourt || 'All';
-  const all = rowsAll.filter(c => (court === 'All' || (c.Court || 'With Consultant') === court) && (!STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search)));
+  const all = clockFilter_();
   const n = k => rowsAll.filter(c => (c.Court || 'With Consultant') === k).length;
   const over = k => rowsAll.filter(c => (c.Court || 'With Consultant') === k && c.Clock === 'Overdue').length;
   const basisC = (rowsAll.find(c => (c.Court || 'With Consultant') !== 'With Us') || {}).Basis || '';
@@ -1931,12 +1950,16 @@ function viewSubmittalClock_() {
     </div>`;
 }
 
+function delFilter_() {
+  const court = STATE.delCourt || 'Open', type = STATE.delType || 'All';
+  return (DB.deliverableTracker || []).filter(d => (court === 'All' || (court === 'Open' ? d.Court !== 'Closed' : d.Court === court)) && (type === 'All' || d.Type === type) && (!STATE.search || JSON.stringify(d).toLowerCase().includes(STATE.search)));
+}
 function viewDeliverables_() {
   const all = DB.deliverableTracker || [];
   const court = STATE.delCourt || 'Open';
   const type = STATE.delType || 'All';
   const types = ['All', ...new Set(all.map(d => d.Type).filter(Boolean))];
-  const list = all.filter(d => (court === 'All' || (court === 'Open' ? d.Court !== 'Closed' : d.Court === court)) && (type === 'All' || d.Type === type) && (!STATE.search || JSON.stringify(d).toLowerCase().includes(STATE.search)));
+  const list = delFilter_();
   const cnt = k => all.filter(d => d.Court === k).length;
   const curves = (DB.trackerCurves || []).filter(c => c.DocType === 'All');
   const lastC = curves[curves.length - 1] || {};
@@ -2104,6 +2127,12 @@ function viewControl() {
   return `<div class="space-y-3">${chipRow_(subs, sub, 'STATE.ctlSub')}${body}</div>`;
 }
 
+function letterFilter_() {
+  const book = STATE.recBook || 'All', q = STATE.search || '';
+  const waiting = l => l.AgingDays !== '' && l.AgingDays != null;
+  return (DB.letterLog || []).filter(l => (book === 'All' || l.Book === book) && (!STATE.recReply || waiting(l)) && (!q || JSON.stringify(l).toLowerCase().includes(q)))
+    .sort((a, b) => (waiting(b) ? num(b.AgingDays) + 10000 : 0) - (waiting(a) ? num(a.AgingDays) + 10000 : 0) || String(b.Date).localeCompare(String(a.Date)));
+}
 function viewRecords() {
   const subs = [['letters', 'Letters'], ['registers', 'Registers'], ['sheets', 'Sheets']]; // v7.7.1: Petty Cash moved to its own Expenses tab
   let sub = STATE.recSub || 'letters';
@@ -2115,13 +2144,12 @@ function viewRecords() {
     const books = ['All', ...new Set(all.map(l => l.Book).filter(Boolean))];
     const book = STATE.recBook || 'All';
     const waiting = l => l.AgingDays !== '' && l.AgingDays != null;
-    const list = all.filter(l => (book === 'All' || l.Book === book) && (!STATE.recReply || waiting(l)) && (!q || JSON.stringify(l).toLowerCase().includes(q)))
-      .sort((a, b) => (waiting(b) ? num(b.AgingDays) + 10000 : 0) - (waiting(a) ? num(a.AgingDays) + 10000 : 0) || String(b.Date).localeCompare(String(a.Date)));
+    const list = letterFilter_();
     const nWait = all.filter(waiting).length;
     body = `
       <div class="card p-4 space-y-3">
-        <div><h2 class="font-extrabold text-base">Letter Log (${all.length})</h2>
-          <p class="text-xs txt-muted">Letters out and in, EIs, SIs, events, NOCs and permits from the Team Drive Letter Log. ${nWait} incoming item${nWait === 1 ? '' : 's'} marked reply needed with no reply recorded.</p></div>
+        <div class="flex flex-wrap items-start justify-between gap-2"><div><h2 class="font-extrabold text-base">Letter Log (${all.length})</h2>
+          <p class="text-xs txt-muted">Letters out and in, EIs, SIs, events, NOCs and permits from the Team Drive Letter Log. ${nWait} incoming item${nWait === 1 ? '' : 's'} marked reply needed with no reply recorded.</p></div>${exportBtns_('letters')}</div>
         ${chipRow_(books.map(b => [b, b]), book, 'STATE.recBook')}
         <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${STATE.recReply ? 'checked' : ''} onchange="STATE.recReply=this.checked;render()"> Only reply needed, no reply yet</label>
         ${list.length ? `<div class="space-y-1.5 max-h-[620px] overflow-y-auto pr-1">${list.slice(0, 300).map(l => `<div class="card-sub p-2.5 text-xs space-y-1">
@@ -2328,13 +2356,8 @@ function viewActivities() {
 /* ============================================================================
    VIEW 6: FOLLOW-UPS & REMINDERS (READ/WRITE TO `Items`)
 ============================================================================ */
-function viewFollowups() {
-  const all = DB.items || [];
-  const today = serverToday();
-  if (!ITEM_FILTERS.includes(STATE.itemFilter)) STATE.itemFilter = 'All Open';
-  const owners = ['All', ...new Set(all.map(i => i.Owner).filter(Boolean))];
-  const kids = {};
-  all.forEach(i => { if (i.ParentID) kids[i.ParentID] = (kids[i.ParentID] || 0) + 1; });
+function tasksFilter_() {
+  const all = DB.items || [], today = serverToday();
   const isDoneView = STATE.itemFilter === 'Done';
   const dFrom = STATE.doneFrom || '', dTo = STATE.doneTo || '';
   let list = all.filter(i =>
@@ -2345,6 +2368,18 @@ function viewFollowups() {
   );
   if (isDoneView) list = list.sort((a, b) => doneIso_(b).localeCompare(doneIso_(a)) || String(b.ID).localeCompare(String(a.ID)));
   const doneShown = list.length;
+  return { list, doneShown };
+}
+function viewFollowups() {
+  const all = DB.items || [];
+  const today = serverToday();
+  if (!ITEM_FILTERS.includes(STATE.itemFilter)) STATE.itemFilter = 'All Open';
+  const owners = ['All', ...new Set(all.map(i => i.Owner).filter(Boolean))];
+  const kids = {};
+  all.forEach(i => { if (i.ParentID) kids[i.ParentID] = (kids[i.ParentID] || 0) + 1; });
+  const isDoneView = STATE.itemFilter === 'Done';
+  const dFrom = STATE.doneFrom || '', dTo = STATE.doneTo || '';
+  let { list, doneShown } = tasksFilter_();
   if (isDoneView) list = list.slice(0, 300);
   return `
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -2352,9 +2387,10 @@ function viewFollowups() {
         <h1 class="text-xl lg:text-2xl font-extrabold">Tasks & Follow-ups</h1>
         <p class="text-xs txt-muted">Changes are saved on this device first and sent to the Sheet. Done needs a proof note or photo.</p>
       </div>
+      <div class="flex flex-wrap items-center gap-1.5">${exportBtns_('tasks')}
       ${canEdit() ? `<button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
         <i data-lucide="plus" class="w-4 h-4"></i> Add Task
-      </button>` : ''}
+      </button>` : ''}</div>
     </div>
 
     <div class="flex flex-wrap gap-2 items-center">
@@ -2386,27 +2422,26 @@ function itemCard_(i, today, kids) {
         const done = /^Done$/i.test(i.Status);
         const party = partyOf(i.Item + ' ' + i.Owner);
         const pend = opsFor('Items', i.ID);
-        const due = isoOf(i.Due);
+        const due = dueOf_(i), src = cleanIds_(i.Source);
         const ev = driveLink(i.EvidenceUrl);
         return `<div class="card p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 ${done ? 'opacity-65' : ''}">
           <div class="flex-1 min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span>
-              ${isToDo_(i) ? `<span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 font-semibold" title="Came from Microsoft To Do (the To Do link was removed in v7.12).">To Do</span>` : ''}
               <span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner)}</span>
               <button onclick="openPartyDrawer('${esc(party)}')" class="badge-party px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(party)}</button>
               ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
-              ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due ? `<span class="txt-muted">· Due: ${esc(due || i.Due)}</span>` : '')}
+              ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due ? `<span class="txt-muted">· Due ${esc(due ? fmtShort_(due) : cleanIds_(i.Due))}${due && !isoOf(i.Due) ? ' (' + esc(cleanIds_(String(i.Due).replace(/\b\d{1,2}[\s/-]+[A-Za-z]{3}[a-z]*\.?[\s/,-]+\d{4}\b/, ''))) + ')' : ''}</span>` : '')}
               ${i.WaitingOn ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 font-semibold">Waiting on ${esc(i.WaitingOn)}</span>` : ''}
               ${i.ParentID ? `<button onclick="STATE.search='${esc(String(i.ParentID).toLowerCase())}';render()" class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">Part of ${esc(i.ParentID)}</button>` : ''}
               ${kids[i.ID] ? `<span class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">${kids[i.ID]} linked</span>` : ''}
               ${i.SnoozeUntil && isoOf(i.SnoozeUntil) > today ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">Snoozed → ${esc(isoOf(i.SnoozeUntil))}</span>` : ''}
               ${pend.length ? `<span class="px-2 py-0.5 rounded-md ${pend.some(o => o.status !== 'pending' && o.status !== 'sending') ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400'} font-semibold">${pend.some(o => o.status === 'conflict') ? 'Conflict' : (pend.some(o => o.status === 'rejected') ? 'Not saved' : 'Pending')}</span>` : ''}
-              ${i.Source ? `<span class="txt-muted">· ${esc(i.Source)}</span>` : ''}
+              ${src ? `<span class="txt-muted">· ${esc(src)}</span>` : ''}
             </div>
-            <div class="text-sm font-medium leading-snug break-words ${done ? 'line-through txt-muted' : ''}">${esc(i.Item)}</div>
-            ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(i.DoneNote)} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
-            ${i.Evidence || ev ? `<div class="text-xs text-emerald-400">Proof: ${esc(i.Evidence || '')} ${i.EvidenceDate ? `(${esc(i.EvidenceDate)})` : ''} ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" class="underline font-semibold">Photo</a>` : ''}</div>` : ''}
+            <div class="text-sm font-medium leading-snug break-words ${done ? 'line-through txt-muted' : ''}">${esc(cleanIds_(i.Item))}</div>
+            ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(cleanIds_(i.DoneNote))} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
+            ${i.Evidence || ev ? `<div class="text-xs text-emerald-400">Proof: ${esc(cleanIds_(i.Evidence))} ${i.EvidenceDate ? `(${esc(i.EvidenceDate)})` : ''} ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" class="underline font-semibold">Photo</a>` : ''}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             <button onclick="openItemHistory('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="History"><i data-lucide="history" class="w-4 h-4"></i></button>
@@ -2993,8 +3028,37 @@ const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.Upda
 const isToDo_ = i => String(i.Group || '') === 'ToDo' || /^TD-\d+$/.test(String(i.ID || ''));
 const firstName = s => String(s || '').toLowerCase().replace(/mahmood/g, 'mahmoud').trim().split(/[\s,/]+/)[0] || '';
 function isMine(i) { return !ME || !ME.name || firstName(i.Owner) === firstName(ME.name); }
+/* ---------- v7.13: hide mail and chat ids in text, read due dates written as text ---------- */
+const ID_RE_ = /\b(?:MAIL|WA|GEM|INB)[-:][A-Za-z0-9][A-Za-z0-9_.:-]*/g;
+function cleanIds_(s) {
+  return String(s == null ? '' : s)
+    .replace(/https:\/\/mail\.google\.com\/\S*/gi, '')
+    .replace(ID_RE_, '')
+    .replace(/[(\[]\s*(?:(?:refs?|source|src|from|mail|whatsapp)\s*[:#]?\s*)?(?:[,;/|&+]\s*|and\s+)*[)\]]/gi, '')
+    .replace(/[ \t]+([,.;:)\]])/g, '$1').replace(/([(\[])[ \t]+/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ').replace(/^[\s,;:|-]+|[\s,;:|-]+$/g, '').trim();
+}
+const MON3_ = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function dueOf_(i) {
+  const v = i && i.Due, iso = isoOf(v);
+  if (iso || !v) return iso;
+  const m = String(v).match(/\b(\d{1,2})[\s/-]+([A-Za-z]{3})[a-z]*\.?[\s/,-]+(\d{4})\b/);
+  const mo = m && MON3_[m[2].toLowerCase()];
+  return mo ? `${m[3]}-${String(mo).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}` : '';
+}
+function fmtShort_(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${+m[3]} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2] - 1]}` : String(iso || '');
+}
+/* an email address shown as a name: "you" for this user, else the part before @ */
+function personName_(v) {
+  const s = String(v || '').trim();
+  if (!/@/.test(s)) return s;
+  if (myEmail() && s.toLowerCase() === String(myEmail()).toLowerCase()) return 'you';
+  return s.split('@')[0].split(/[._-]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+}
 function itemFilterMatch(i, f, today) {
-  const due = isoOf(i.Due), snoozed = isoOf(i.SnoozeUntil) > today;
+  const due = dueOf_(i), snoozed = isoOf(i.SnoozeUntil) > today;
   if (f === 'Done') return /^Done$/i.test(i.Status);
   if (!isOpenItem(i)) return false;
   if (f === 'Overdue') return !!due && due < today;
@@ -3073,28 +3137,6 @@ function submitInterface() {
   toast('Interface saved on this device');
 }
 
-/* ---------- Daily Brief (My Day) ---------- */
-const BRIEF_ORDER = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'PD_SUMMARY'];
-function briefBlock() {
-  if (!DB || DB.dailyBrief === undefined) return '';
-  const rows = (DB.dailyBrief || []).slice().sort((a, b) => {
-    const ia = BRIEF_ORDER.indexOf(String(a.Question || '').toUpperCase()), ib = BRIEF_ORDER.indexOf(String(b.Question || '').toUpperCase());
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-  });
-  const bell = alertsOfferable() ? `<button onclick="enableAlerts()" class="px-2.5 py-1 rounded-lg card-sub text-[11px] font-semibold flex items-center gap-1"><i data-lucide="bell" class="w-3.5 h-3.5"></i>Turn on alerts</button>` : '';
-  if (!rows.length) return `<div class="card p-4 flex items-center justify-between gap-2 text-xs txt-muted"><span>No Daily Brief yet. It shows here after the morning run writes it.</span>${bell}</div>`;
-  const day = isoOf(rows[0].Date);
-  return `<div class="card p-4 space-y-2.5">
-    <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">Daily Brief</h2>
-      <div class="flex items-center gap-2"><span class="text-[11px] ${day && day < serverToday() ? 'text-amber-400' : 'txt-muted'}">${esc(fmtDateLong(day))}${day && day < serverToday() ? ' · not today' : ''}</span>${bell}</div></div>
-    ${rows.map(r => `<div class="card-sub p-3">
-      <div class="text-[11px] font-bold text-blue-400">${esc(r.QuestionText || r.Question)}</div>
-      <div class="text-xs mt-1 whitespace-pre-line">${esc(r.Answer)}</div>
-      ${r.Refs ? `<div class="text-[10px] txt-muted mt-1">Refs: ${esc(r.Refs)}</div>` : ''}
-    </div>`).join('')}
-  </div>`;
-}
-
 /* ---------- Activity 360: one package or keyword across every register ---------- */
 function openActivity360(label, keyword, skipLoad) {
   if (!DB) return;
@@ -3114,7 +3156,7 @@ function openActivity360(label, keyword, skipLoad) {
   const hit = o => re.test(Object.values(o || {}).join(' '));
   const latest = e => e.IsLatest === undefined || String(e.IsLatest).toUpperCase() === 'TRUE';
   const groups = [
-    ['Open tasks', (DB.items || []).filter(i => isOpenItem(i) && hit(i)), i => [i.ID, i.Item, i.Status + (i.Due ? ' · due ' + isoOf(i.Due) : '')]],
+    ['Open tasks', (DB.items || []).filter(i => isOpenItem(i) && hit(i)), i => [i.ID, i.Item, i.Status + (i.Due ? ' · due ' + (dueOf_(i) || cleanIds_(i.Due)) : '')]],
     ['Interfaces', (DB.interfaces || []).filter(hit), r => [r.ID, r.Description, (r.Status || 'Open') + (r.Flag ? ' · ' + r.Flag : '')]],
     ['Engineering', (DB.engineering || []).filter(e => latest(e) && hit(e)), e => [e.Ref, e.Title, e.Status]],
     ['Procurement', (DB.procurement || []).filter(hit), p => [p.Ref, p.Description || p.Name, p.ActionBucket]],
@@ -3632,9 +3674,104 @@ function insightsBlock(d) {
   </div>`;
 }
 
+/* ---------- Daily Brief (My Day). v7.13: one line per point, grouped, no ids ---------- */
+const BRIEF_ORDER = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'PD_SUMMARY'];
+const BRIEF_SEV_ = { CONFLICT: ['Conflicts', 'bg-rose-500/15 text-rose-400', 1], FLAG: ['To check', 'bg-amber-500/15 text-amber-400', 2], OUTCOME: ['Outcomes', 'bg-emerald-500/15 text-emerald-400', 3], WATCH: ['Watch', 'bg-sky-500/15 text-sky-400', 4] };
+/* Older rows came with every line joined into one paragraph; put the line breaks back. */
+function briefLines_(text) {
+  let t = String(text || '').replace(/\r/g, '');
+  if (!/\n/.test(t)) {
+    t = t.replace(/\s+-\s+(?=\[(?:CONFLICT|FLAG|OUTCOME|WATCH)\])/g, '\n- ')
+      .replace(/\s+(?=(?:Starts missing|Pours \/ covered|Expired or ending|Overdue [A-Za-z&/ ]{1,20} replies)[^:\n]{0,60}:)/g, '\n')
+      .replace(/:\s+-\s+/g, ':\n- ');
+    if (/(^|\n)- /.test(t)) t = t.replace(/\s+-\s+(?=[A-Z0-9\[])/g, '\n- ');
+  }
+  return t.split('\n').map(s => s.trim()).filter(Boolean);
+}
+function parseBrief_(text) {
+  const groups = []; let g = null;
+  briefLines_(text).forEach(line => {
+    const b = line.match(/^[-•*]\s*(.*)$/);
+    if (!b) {
+      if (/:$/.test(line) && line.length < 140) { g = { head: line.replace(/:$/, ''), lines: [] }; groups.push(g); return; }
+      if (!g || g.head) { g = { head: '', lines: [] }; groups.push(g); }
+      g.lines.push({ text: line, plain: true }); return;
+    }
+    if (!g) { g = { head: '', lines: [] }; groups.push(g); }
+    const s = b[1].match(/^\[([A-Z]+)\]\s*(?:([A-Za-z0-9][\w./-]{0,40}):\s+)?(.*)$/);
+    g.lines.push(s ? { sev: s[1], ref: s[2] || '', text: s[3] } : { text: b[1] });
+  });
+  return groups;
+}
+function briefItemLine_(l, today) {
+  const it = l.ref ? (DB.items || []).find(i => String(i.ID) === l.ref) : null;
+  const open = it && isOpenItem(it);
+  const txt = cleanIds_(it ? it.Item : l.text) || cleanIds_(l.text);
+  const due = it ? dueOf_(it) : '';
+  const note = it ? (/was due/i.test(l.text) ? '' : cleanIds_(l.text)) : '';
+  return `<div class="card-sub rounded-xl p-2.5 flex items-start justify-between gap-2">
+    <div class="min-w-0 space-y-1">
+      <div class="text-xs leading-snug">${l.ref && it ? `<span class="font-mono font-bold text-blue-400">${esc(l.ref)}</span> ` : ''}${esc(txt)}</div>
+      ${note && note !== txt ? `<div class="text-[11px] txt-muted">${esc(note)}</div>` : ''}
+      ${it ? `<div class="text-[11px] txt-muted">${esc(it.Owner || '')}${due ? ` · due ${esc(fmtShort_(due))}` : ''}${!open ? ' · <span class="text-emerald-400 font-semibold">done since</span>' : (due && due < today ? ` · <span class="text-rose-400 font-semibold">${daysBetween(due, today)}d late</span>` : '')}</div>` : ''}
+    </div>
+    ${it && open && canEdit() ? `<button onclick="openDoneModal('${esc(it.ID)}')" class="shrink-0 btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold">Done</button>` : ''}
+  </div>`;
+}
+function briefRow_(r, today, idx) {
+  const groups = parseBrief_(r.Answer);
+  const title = `<div class="text-[11px] font-bold text-blue-400">${esc(r.QuestionText || r.Question)}</div>`;
+  const all = [].concat(...groups.map(g => g.lines));
+  if (!all.length) return '';
+  if (all.every(l => l.plain)) return `<div class="card-sub p-3">${title}<div class="text-xs mt-1 whitespace-pre-line">${esc(cleanIds_(all.map(l => l.text).join('\n')))}</div></div>`;
+  const sevs = all.filter(l => l.sev);
+  if (sevs.length) {
+    const by = {}; sevs.forEach(l => { (by[l.sev] = by[l.sev] || []).push(l); });
+    const keys = Object.keys(by).sort((a, b) => ((BRIEF_SEV_[a] || [0, 0, 9])[2]) - ((BRIEF_SEV_[b] || [0, 0, 9])[2]));
+    const chips = keys.map(k => `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${(BRIEF_SEV_[k] || [0, 'bg-slate-500/15'])[1]}">${by[k].length} ${esc(((BRIEF_SEV_[k] || [k])[0]).toLowerCase())}</span>`).join('');
+    const block = k => {
+      const list = by[k], label = (BRIEF_SEV_[k] || [k])[0];
+      const late = list.filter(l => /was due/i.test(l.text));
+      if (late.length > 3) { // overdue points: one fold per owner
+        const own = {};
+        late.forEach(l => { const it = (DB.items || []).find(i => String(i.ID) === l.ref); const m = l.text.match(/\(([^()]+)\)\.?\s*$/); const o = (it && it.Owner) || (m ? m[1] : 'Others'); (own[o] = own[o] || []).push(l); });
+        const rest = list.filter(l => !/was due/i.test(l.text));
+        return `<div class="space-y-1.5"><div class="text-[11px] font-semibold txt-muted">${esc(label)}: ${late.length} overdue by owner${rest.length ? ', ' + rest.length + ' other' : ''}</div>
+          ${Object.keys(own).sort((a, b) => own[b].length - own[a].length).map(o => `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">${esc(o)} <span class="txt-muted">· ${own[o].length}</span></summary><div class="mt-2 space-y-1.5">${own[o].map(l => briefItemLine_(l, today)).join('')}</div></details>`).join('')}
+          ${rest.map(l => briefItemLine_(l, today)).join('')}</div>`;
+      }
+      const body = list.map(l => briefItemLine_(l, today)).join('');
+      return k === 'WATCH' && list.length > 3
+        ? `<details class="space-y-1.5"><summary class="cursor-pointer text-[11px] font-semibold txt-muted">${esc(label)} (${list.length})</summary><div class="mt-2 space-y-1.5">${body}</div></details>`
+        : `<div class="space-y-1.5"><div class="text-[11px] font-semibold txt-muted">${esc(label)} (${list.length})</div>${body}</div>`;
+    };
+    return `<div class="card-sub p-3 space-y-2">${title}<div class="flex flex-wrap gap-1.5">${chips}</div>${keys.map(block).join('')}</div>`;
+  }
+  return `<div class="card-sub p-3 space-y-2">${title}${groups.map((g, gi) => {
+    const lines = g.lines.map(l => `<div class="text-xs leading-snug">• ${esc(cleanIds_(l.text))}</div>`).join('');
+    if (!g.head) return `<div class="space-y-1">${lines}</div>`;
+    return `<details ${g.lines.length <= 4 ? 'open' : ''}><summary class="cursor-pointer text-xs font-semibold">${esc(cleanIds_(g.head))} <span class="txt-muted">· ${g.lines.length}</span></summary><div class="mt-2 space-y-1">${lines}</div></details>`;
+  }).join('')}</div>`;
+}
+function briefBlock() {
+  if (!DB || DB.dailyBrief === undefined) return '';
+  const today = serverToday();
+  const rows = (DB.dailyBrief || []).slice().sort((a, b) => {
+    const ia = BRIEF_ORDER.indexOf(String(a.Question || '').toUpperCase()), ib = BRIEF_ORDER.indexOf(String(b.Question || '').toUpperCase());
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  const bell = alertsOfferable() ? `<button onclick="enableAlerts()" class="px-2.5 py-1 rounded-lg card-sub text-[11px] font-semibold flex items-center gap-1"><i data-lucide="bell" class="w-3.5 h-3.5"></i>Turn on alerts</button>` : '';
+  if (!rows.length) return `<div class="card p-4 flex items-center justify-between gap-2 text-xs txt-muted"><span>No Daily Brief yet. It shows here after the morning run writes it.</span>${bell}</div>`;
+  const day = isoOf(rows[0].Date);
+  return `<details class="card p-4" ${STATE.briefOpen === false ? '' : 'open'} ontoggle="STATE.briefOpen=this.open">
+    <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">Daily Brief</h2>
+      <div class="flex items-center gap-2"><span class="text-[11px] ${day && day < today ? 'text-amber-400' : 'txt-muted'}">${esc(fmtDateLong(day))}${day && day < today ? ' · not today' : ''}</span>${bell}</div></summary>
+    <div class="mt-3 space-y-2.5">${rows.map((r, i) => briefRow_(r, today, i)).join('')}</div>
+  </details>`;
+}
+
 /* ============================================================================
-   v7.6 MY DAY: built from Items (your To Do tasks arrive there as TD items),
-   with Done today and a link to the Done history.
+   v7.13 MY DAY: summary, brief, then three tabs: My tasks, Follow ups, To check
 ============================================================================ */
 function myDaySection_(title, list, empty, today, tone) {
   return `<div class="space-y-2">
@@ -3642,92 +3779,151 @@ function myDaySection_(title, list, empty, today, tone) {
     ${list.length ? list.slice(0, 60).map(i => itemCard_(i, today)).join('') + (list.length > 60 ? `<div class="text-[11px] txt-muted">Showing 60 of ${list.length}. The rest are in Tasks.</div>` : '') : `<div class="card p-4 text-center text-xs txt-muted">${esc(empty)}</div>`}
   </div>`;
 }
-
-function viewMyDay() {
+const waitingOf_ = i => !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(String(i.Status || ''));
+const byDue_ = (a, b) => (dueOf_(a) || '9999').localeCompare(dueOf_(b) || '9999') || String(a.ID).localeCompare(String(b.ID), undefined, { numeric: true });
+/* My tasks and Follow ups, shared by the page and its export */
+function myDayLists_() {
   const today = serverToday();
   const cm = !ME || can('VIEW_CM_PRIVATE_INBOX');
   const all = DB.items || [];
   const match = i => !STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search);
-  const mine = all.filter(i => (isMine(i) || (cm && isToDo_(i))) && match(i));
   const snoozed = i => isoOf(i.SnoozeUntil) > today;
-  const waitingOf = i => !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(String(i.Status || ''));
-  const byDue = (a, b) => (isoOf(a.Due) || '9999').localeCompare(isoOf(b.Due) || '9999') || String(a.ID).localeCompare(String(b.ID));
-  const open = mine.filter(i => isOpenItem(i) && !snoozed(i));
-  const overdue = open.filter(i => isoOf(i.Due) && isoOf(i.Due) < today).sort(byDue);
-  const ov = new Set(overdue.map(i => i.ID));
-  const dueToday = open.filter(i => !ov.has(i.ID) && !waitingOf(i) && (isoOf(i.Due) === today || (!isoOf(i.Due) && /critical|high/i.test(i.Priority || '')))).sort(byDue);
-  const waiting = open.filter(i => !ov.has(i.ID) && waitingOf(i)).sort(byDue);
-  const soon = open.filter(i => { const d = isoOf(i.Due); return d > today && d <= addDays(today, 7) && !waitingOf(i); }).sort(byDue);
+  const mineOf = i => isMine(i) || (cm && isToDo_(i));
+  const mine = all.filter(i => mineOf(i) && match(i));
+  const open = mine.filter(i => isOpenItem(i) && !snoozed(i) && !waitingOf_(i));
+  const overdue = open.filter(i => dueOf_(i) && dueOf_(i) < today).sort(byDue_);
+  const dueToday = open.filter(i => dueOf_(i) === today || (!dueOf_(i) && /critical|high/i.test(i.Priority || ''))).sort(byDue_);
+  const soon = open.filter(i => { const d = dueOf_(i); return d > today && d <= addDays(today, 7); }).sort(byDue_);
+  const shown = new Set([...overdue, ...dueToday, ...soon].map(i => i.ID));
+  const later = open.filter(i => !shown.has(i.ID)).sort(byDue_);
   const doneToday = mine.filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) === today);
-  const tdOpen = open.filter(isToDo_).length;
-
+  const me = firstName(ME && ME.name);
+  const follow = all.filter(i => isOpenItem(i) && !snoozed(i) && match(i) && (
+    (mineOf(i) && waitingOf_(i)) ||
+    (cm ? !mineOf(i) : (me && firstName(i.WaitingOn) === me))
+  ));
+  const groups = {};
+  follow.forEach(i => { const p = String(mineOf(i) && i.WaitingOn ? i.WaitingOn : i.Owner || 'No owner').trim() || 'No owner'; (groups[p] = groups[p] || []).push(i); });
+  const people = Object.keys(groups).map(p => ({ name: p, items: groups[p].sort(byDue_), late: groups[p].filter(i => dueOf_(i) && dueOf_(i) < today).length }))
+    .sort((a, b) => b.late - a.late || b.items.length - a.items.length || a.name.localeCompare(b.name));
+  return { today, cm, overdue, dueToday, soon, later, doneToday, follow, people, open };
+}
+function watchCount_() {
+  const cm = !ME || can('VIEW_CM_PRIVATE_INBOX');
+  const all = (DB.insights || []).filter(x => !/^Cleared$/i.test(String(x.Status || '')) && insVerdict_(x) !== 'Dismissed');
+  return cm ? all.filter(x => insVerdict_(x) !== 'Verified').length : all.filter(x => insVerdict_(x) === 'Verified').length;
+}
+function viewMyDay() {
+  const L = myDayLists_(), today = L.today, cm = L.cm;
+  const nCheck = watchCount_();
+  let pane = STATE.mdPane || 'tasks';
   const head = `<div class="flex flex-wrap items-center justify-between gap-3">
       <div><h1 class="text-xl lg:text-2xl font-extrabold">My Day</h1>
-        <p class="text-xs txt-muted">${esc(fmtDateLong(today))}${ME && ME.name ? ' · ' + esc(ME.name) : ''}${ME && ME.role ? ' · ' + esc(ME.role) : ''}${cm ? ` · ${tdOpen} open from To Do` : ''}</p></div>
+        <p class="text-xs txt-muted">${esc(fmtDateLong(today))}${ME && ME.name ? ' · ' + esc(ME.name) : ''}${ME && ME.role ? ' · ' + esc(ME.role) : ''}</p></div>
       <div class="flex flex-wrap items-center gap-1.5">
         ${canEdit() ? `<button onclick="openQuickAdd('followup')" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-4 h-4"></i> Add</button>` : ''}
         <button onclick="STATE.itemFilter='Done';STATE.doneFrom='${addDays(today, -7)}';STATE.doneTo='';setTab('followups')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="history" class="w-4 h-4"></i> Done history</button>
       </div>
     </div>`;
+  const lateFollow = L.follow.filter(i => dueOf_(i) && dueOf_(i) < today).length;
+  const tile = (label, n, cls, sub, go) => `<button onclick="STATE.mdPane='${go}';render()" class="card p-3.5 text-left ${pane === go ? 'border-blue-600' : ''}"><div class="text-[11px] txt-muted font-semibold">${label}</div><div class="text-2xl font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${sub}</div></button>`;
   const tiles = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-      ${[['Overdue', overdue.length, 'text-rose-400'], ['Due today', dueToday.length, 'text-amber-400'], ['Waiting on others', waiting.length, 'text-purple-400'], ['Done today', doneToday.length, 'text-emerald-400']].map(t => `
-      <div class="card p-3.5"><div class="text-[11px] txt-muted font-semibold">${t[0]}</div><div class="text-2xl font-extrabold ${t[2]}">${t[1]}</div></div>`).join('')}
+      ${tile('Overdue', L.overdue.length, 'text-rose-400', 'my tasks', 'tasks')}
+      ${tile('Due today', L.dueToday.length, 'text-amber-400', L.doneToday.length + ' done today', 'tasks')}
+      ${tile('Follow ups', L.follow.length, 'text-purple-400', lateFollow + ' past due', 'follow')}
+      ${tile('To check', nCheck, 'text-sky-400', cm ? 'findings waiting' : 'checked findings', 'check')}
     </div>`;
-  const lists = myDaySection_('Overdue', overdue, 'Nothing overdue.', today, 'bg-rose-500/15 text-rose-400')
-    + myDaySection_('Due today', dueToday, 'Nothing due today.', today, 'bg-amber-500/15 text-amber-400')
-    + myDaySection_('Waiting on others', waiting, 'Nobody owes you anything right now.', today, 'bg-purple-500/15 text-purple-400')
-    + (soon.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Next 7 days (${soon.length})</summary><div class="mt-3 space-y-2">${soon.slice(0, 40).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
-    + myDaySection_('Done today', doneToday, 'Nothing marked done today yet.', today, 'bg-emerald-500/15 text-emerald-400');
+  const seg = chipRow_([['tasks', `My tasks (${L.open.length})`], ['follow', `Follow ups (${L.follow.length})`], ['check', `To check (${nCheck})`]], pane, 'STATE.mdPane');
+  let body = '';
+  if (pane === 'follow') body = followPane_(L);
+  else if (pane === 'check') body = watchBlock_();
+  else {
+    body = `<div class="flex"><div class="ml-auto">${exportBtns_('mytasks')}</div></div>`
+      + myDaySection_('Overdue', L.overdue, 'Nothing overdue.', today, 'bg-rose-500/15 text-rose-400')
+      + myDaySection_('Due today', L.dueToday, 'Nothing due today.', today, 'bg-amber-500/15 text-amber-400')
+      + (L.soon.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Next 7 days (${L.soon.length})</summary><div class="mt-3 space-y-2">${L.soon.slice(0, 40).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
+      + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Later or no date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
+      + (L.doneToday.length ? myDaySection_('Done today', L.doneToday, '', today, 'bg-emerald-500/15 text-emerald-400') : '');
+  }
   const ws = cm
     ? `<details class="card p-3" ${STATE.cmWsOpen ? 'open' : ''} ontoggle="STATE.cmWsOpen=this.open"><summary class="cursor-pointer font-bold text-sm">My workspace: lookahead, hold points, clocks, letters</summary><div class="mt-3">${STATE.cmWsOpen ? workspaceBlock_() : ''}</div></details>`
     : workspaceBlock_();
-  return `<div class="space-y-4">${head}${briefBlock()}${tiles}${watchBlock_()}${lists}${ws}</div>`;
+  return `<div class="space-y-4">${head}${tiles}${briefBlock()}<div class="space-y-3">${seg}${body}</div>${ws}</div>`;
+}
+function followPane_(L) {
+  const today = L.today;
+  if (!L.people.length) return `<div class="card p-4 text-center text-xs txt-muted">Nobody owes you anything right now.</div>`;
+  return `<div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[11px] txt-muted">${L.cm ? 'Open items with others, by person. Most past due first.' : 'Items waiting on someone, by person.'}</span>${exportBtns_('follow')}</div>
+    ${L.people.map((p, n) => `<details class="card p-3" ${STATE.search || L.people.length === 1 ? 'open' : ''}>
+      <summary class="cursor-pointer flex flex-wrap items-center gap-2 text-sm font-bold">${esc(p.name)}
+        <span class="px-2 py-0.5 rounded-full text-[11px] bg-slate-500/15">${p.items.length} open</span>
+        ${p.late ? `<span class="px-2 py-0.5 rounded-full text-[11px] bg-rose-500/15 text-rose-400">${p.late} past due</span>` : ''}</summary>
+      <div class="mt-3 space-y-2">${p.items.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div>
+    </details>`).join('')}`;
 }
 
-/* ---------- v7.6 Watch: findings, double-checked before the team sees them. v7.7.2: no source or tool labels on the page ---------- */
+/* ---------- v7.6 Watch: findings, double-checked before the team sees them.
+   v7.13: no mail or chat ids, newest first by day, a peek at the source mail, 15 at a time ---------- */
 const WATCH_SUBS = [['verify', 'To verify'], ['conflict', 'Conflict'], ['verified', 'Verified']];
 function insVerdict_(x) { return String(x.Verification || '').trim() || 'To verify'; }
 const TOOL_NAME_RE_ = /\b(gemini|claude|chatgpt|openai|copilot|zapier|ai)\b/i;
 function noToolName_(v) { const t = String(v || ''); return TOOL_NAME_RE_.test(t) ? '' : t; }
+function insKind_(x) { const s = String(x.Source || '').toUpperCase(); return /^MAIL-/.test(s) ? 'mail' : /^WA-/.test(s) ? 'wa' : 'other'; }
+function insSourcePeek_(x) {
+  const f = (DB.inbox || []).find(r => String(r.ID) === String(x.Source));
+  if (!f) return '';
+  const parts = String(f.Summary || '').split('|').map(s => s.trim());
+  const link = parts.find(s => /^https:\/\/mail\.google\.com\//.test(s)) || '';
+  const subj = cleanIds_(parts[0] || ''), snip = cleanIds_(parts.filter(s => s && s !== parts[0] && s !== link).join(' · '));
+  return `<details class="text-[11px]"><summary class="cursor-pointer txt-muted">Source: ${esc(f.Party || (insKind_(x) === 'wa' ? 'WhatsApp' : 'Mail'))}${f.Date ? ' · ' + esc(String(f.Date).slice(0, 16)) : ''}</summary>
+    <div class="mt-1 card-sub rounded-lg p-2 space-y-1">${subj ? `<div class="font-semibold">${esc(subj)}</div>` : ''}${snip ? `<div class="txt-muted">${esc(snip.slice(0, 400))}</div>` : ''}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" class="text-blue-400 hover:underline font-semibold">Open mail ↗</a>` : ''}</div></details>`;
+}
 function watchBlock_() {
   const all = (DB.insights || []).filter(x => !/^Cleared$/i.test(String(x.Status || '')) && insVerdict_(x) !== 'Dismissed');
   const cm = !ME || can('VIEW_CM_PRIVATE_INBOX');
   const canVerify = can('APPROVE_CONFLICTS');
   const groups = { verify: all.filter(x => insVerdict_(x) === 'To verify'), conflict: all.filter(x => insVerdict_(x) === 'Conflict'), verified: all.filter(x => insVerdict_(x) === 'Verified') };
-  if (!cm) {
-    if (!groups.verified.length) return '';
-    groups.verify = []; groups.conflict = [];
-  }
+  if (!cm) { groups.verify = []; groups.conflict = []; }
   let sub = STATE.watchSub || (groups.verify.length ? 'verify' : (groups.conflict.length ? 'conflict' : 'verified'));
   if (!cm) sub = 'verified';
-  const match = x => !STATE.search || JSON.stringify(x).toLowerCase().includes(STATE.search);
-  const list = groups[sub].filter(match).slice(0, 40);
-  const row = x => `<div class="card-sub rounded-xl p-3 space-y-1">
-      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span class="font-semibold">${esc(x.Topic || '')}</span>
-        ${x.LinkedRef ? `<span class="font-mono text-blue-400 break-all">${esc(x.LinkedRef)}</span>` : ''}
-        <span class="txt-muted">· ${esc(x.Date || '')}</span>
-      </div>
-      <div class="text-sm leading-snug">${esc(x.Finding || '')}</div>
-      ${x.Suggestion ? `<div class="text-xs text-amber-400">Suggestion: ${esc(x.Suggestion)}</div>` : ''}
-      ${noToolName_(x.VerifiedBy) || noToolName_(x.VerifyNote) ? `<div class="text-[11px] txt-muted">${esc(insVerdict_(x))}${noToolName_(x.VerifiedBy) ? ' by ' + esc(x.VerifiedBy) : ''}${x.VerifiedAt ? ' · ' + esc(x.VerifiedAt) : ''}${noToolName_(x.VerifyNote) ? ' · ' + esc(x.VerifyNote) : ''}</div>` : ''}
-      ${noToolName_(x.Source) ? `<div class="text-[11px] txt-muted">From: ${esc(x.Source)}</div>` : ''}
+  const kind = STATE.watchKind || 'all';
+  const match = x => (!STATE.search || JSON.stringify(x).toLowerCase().includes(STATE.search)) && (kind === 'all' || insKind_(x) === kind);
+  const list = groups[sub].filter(match).sort((a, b) => String(b.Date || '').localeCompare(String(a.Date || '')));
+  const show = STATE.watchShow || 15;
+  const kinds = [['all', 'All'], ['mail', `Mail (${groups[sub].filter(x => insKind_(x) === 'mail').length})`], ['wa', `WhatsApp (${groups[sub].filter(x => insKind_(x) === 'wa').length})`], ['other', `Other (${groups[sub].filter(x => insKind_(x) === 'other').length})`]];
+  const row = x => {
+    const by = noToolName_(x.VerifiedBy), note = noToolName_(x.VerifyNote);
+    return `<div class="card-sub rounded-xl p-3 space-y-1.5">
+      <div class="text-xs font-semibold">${esc(cleanIds_(x.Topic) || 'Finding')}</div>
+      <div class="text-sm leading-snug">${esc(cleanIds_(x.Finding))}</div>
+      ${cleanIds_(x.Suggestion) ? `<div class="text-xs text-amber-400">Next step: ${esc(cleanIds_(x.Suggestion))}</div>` : ''}
+      ${by || note ? `<div class="text-[11px] txt-muted">${esc(insVerdict_(x))}${by ? ' by ' + esc(personName_(by)) : ''}${x.VerifiedAt ? ' · ' + esc(String(x.VerifiedAt).slice(0, 16)) : ''}${note ? ' · ' + esc(cleanIds_(note)) : ''}</div>` : ''}
+      ${cm ? insSourcePeek_(x) : ''}
       ${canVerify && x.Key ? `<div class="flex flex-wrap gap-1.5 pt-1">
         ${insVerdict_(x) !== 'Verified' ? `<button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Verified')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Verified</button>` : ''}
         ${insVerdict_(x) !== 'Conflict' ? `<button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Conflict')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Conflict</button>` : ''}
         <button data-key="${esc(x.Key)}" onclick="verifyInsight_(this.dataset.key,'Dismissed')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">Dismiss</button>
       </div>` : ''}
     </div>`;
+  };
+  let lastDay = '', html = '';
+  list.slice(0, show).forEach(x => {
+    const d = isoOf(x.Date);
+    if (d !== lastDay) { lastDay = d; html += `<div class="text-[11px] font-bold txt-muted pt-1">${esc(d ? fmtDateLong(d) : 'No date')}</div>`; }
+    html += row(x);
+  });
   return `<div class="card p-4 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="radar" class="w-4 h-4 text-violet-400"></i> Watch</h3>
-      <span class="text-[11px] txt-muted">${cm ? 'Findings to check. The team sees a row only once it is Verified.' : 'Checked findings for your work.'}</span>
+      <h3 class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="radar" class="w-4 h-4 text-violet-400"></i> To check</h3>
+      <span class="text-[11px] txt-muted">${cm ? 'Findings from mail and chats. The team sees one only after you mark it Verified.' : 'Checked findings for your work.'}</span>
     </div>
     ${cm ? chipRow_(WATCH_SUBS.map(([k, l]) => [k, `${l} (${groups[k].length})`]), sub, 'STATE.watchSub') : ''}
-    ${list.map(row).join('') || `<div class="text-xs txt-muted">${sub === 'verify' ? 'Nothing waiting for a check.' : 'Nothing here.'}</div>`}
-    ${groups[sub].length > 40 ? `<div class="text-[11px] txt-muted">Showing 40 of ${groups[sub].length}.</div>` : ''}
+    ${chipRow_(kinds, kind, 'STATE.watchKind')}
+    ${html || `<div class="text-xs txt-muted">${sub === 'verify' ? 'Nothing waiting for a check.' : 'Nothing here.'}</div>`}
+    ${list.length > show ? `<button onclick="STATE.watchShow=${show + 15};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${list.length - show} left)</button>` : ''}
   </div>`;
 }
+
 async function verifyInsight_(key, verdict) {
   let note = '';
   if (verdict !== 'Verified') {
@@ -3770,13 +3966,18 @@ function pqdPackages_() {
 }
 function pqdAtRisk_() { return pqdPackages_().filter(p => p.atRisk).length; }
 function pqdChip_(text, cls) { return text ? `<span class="shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-bold ${cls}">${esc(text)}</span>` : ''; }
+function pqdFilter_(all) {
+  all = all || pqdPackages_();
+  const f = STATE.pqdF || 'Open';
+  return all.filter(p => (f === 'All' || (f === 'Open' ? !p.approved : f === 'At risk' ? p.atRisk : f === 'Overdue' ? p.overdue : p.approved))
+      && (!STATE.search || JSON.stringify(p.head).toLowerCase().includes(STATE.search)))
+    .sort((a, b) => b.rank - a.rank || num(a.head.FloatBalance) - num(b.head.FloatBalance));
+}
 function viewPqd_() {
   const meta = (DB.pqd && DB.pqd.meta) || {};
   const all = pqdPackages_();
   const f = STATE.pqdF || 'Open';
-  const list = all.filter(p => (f === 'All' || (f === 'Open' ? !p.approved : f === 'At risk' ? p.atRisk : f === 'Overdue' ? p.overdue : p.approved))
-      && (!STATE.search || JSON.stringify(p.head).toLowerCase().includes(STATE.search)))
-    .sort((a, b) => b.rank - a.rank || num(a.head.FloatBalance) - num(b.head.FloatBalance));
+  const list = pqdFilter_(all);
   const open = all.filter(p => !p.approved).length;
   const tile = (n, label, cls) => `<div class="card-sub rounded-xl p-2.5 text-center"><div class="text-lg font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${label}</div></div>`;
   const loaded = (DB.heavy || []).includes('pqd') || DB.pqd;
@@ -3796,13 +3997,17 @@ function viewPqd_() {
 }
 
 /* ---------- v7.6 Submittal matrix: every attempt of each submittal side by side ---------- */
+function matrixFilter_() {
+  const court = STATE.mxCourt || 'Open', type = STATE.mxType || 'All';
+  return (DB.submittalMatrix || []).filter(d => (court === 'All' || (court === 'Open' ? d.Court !== 'Closed' : d.Court === court)) && (type === 'All' || d.Type === type) && (!STATE.search || JSON.stringify(d).toLowerCase().includes(STATE.search)))
+    .sort((a, b) => num(b.TotalDays) - num(a.TotalDays));
+}
 function viewSubmittalMatrix_() {
   const all = DB.submittalMatrix || [];
   const court = STATE.mxCourt || 'Open';
   const type = STATE.mxType || 'All';
   const types = ['All', ...new Set(all.map(d => d.Type).filter(Boolean))];
-  const list = all.filter(d => (court === 'All' || (court === 'Open' ? d.Court !== 'Closed' : d.Court === court)) && (type === 'All' || d.Type === type) && (!STATE.search || JSON.stringify(d).toLowerCase().includes(STATE.search)))
-    .sort((a, b) => num(b.TotalDays) - num(a.TotalDays));
+  const list = matrixFilter_();
   const sum = k => list.reduce((s, d) => s + num(d[k]), 0);
   const avg = k => list.length ? Math.round(sum(k) / list.length) : 0;
   const cnt = k => all.filter(d => d.Court === k).length;
@@ -4292,6 +4497,94 @@ async function startAuthV7() {
   renderNav();
   startAuthV7();
 })();
+/* ============================================================================
+   v7.13 EXCEL EXPORT AND PRINT. Each export takes the same list the page shows
+   (same filters, same rows this user can see). For anyone but the CM, rows marked
+   private, To Do rows and notebook rows are dropped again before export.
+============================================================================ */
+function exportBtns_(kind, more) {
+  return `<div class="no-print flex flex-wrap items-center gap-1.5">
+    <button onclick="runExport_('${kind}','xlsx')" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub flex items-center gap-1"><i data-lucide="download" class="w-3.5 h-3.5"></i>Excel</button>
+    <button onclick="runExport_('${kind}','print')" class="px-2.5 py-1 rounded-lg text-xs font-semibold card-sub flex items-center gap-1"><i data-lucide="printer" class="w-3.5 h-3.5"></i>Print</button>${more || ''}
+  </div>`;
+}
+function teamSafe_(rows) {
+  if (!ME || can('VIEW_CM_PRIVATE_INBOX')) return rows;
+  return rows.filter(r => !r || (String(r.PrivateToCM || '').toUpperCase() !== 'TRUE' && !isToDo_(r) && !/collanote|handwritten|to ?do|day_log|inbox_feed/i.test(String(r.Source || '') + ' ' + String(r.Group || ''))));
+}
+const link_ = v => /^https:\/\//.test(String(v || '')) ? String(v) : '';
+const C_ = (label, get, w) => ({ label, get: typeof get === 'function' ? get : r => r[get], w });
+const ITEM_COLS_ = () => [C_('ID', 'ID', 8), C_('Owner', 'Owner', 14), C_('Item', i => cleanIds_(i.Item), 60), C_('Status', 'Status'), C_('Priority', 'Priority'),
+  C_('Due', i => dueOf_(i)), C_('Due note', i => (isoOf(i.Due) ? '' : cleanIds_(i.Due)), 22), C_('Waiting on', 'WaitingOn', 14),
+  C_('Source', i => cleanIds_(i.Source), 14), C_('Done date', i => isoOf(i.DoneDate)), C_('Done note', i => cleanIds_(i.DoneNote), 30), C_('Proof', i => cleanIds_(i.Evidence), 30)];
+
+function radarRevRows_(items) {
+  const out = [];
+  items.forEach(e => (e.revs.length ? e.revs : [{}]).forEach(r => out.push({ e, r })));
+  return out;
+}
+const RADAR_COLS_ = [C_('Submittal', x => x.e.ref, 30), C_('Revision ref', x => x.r.ref || '', 34), C_('Type', x => x.e.type), C_('Discipline', x => x.e.disc),
+  C_('Description', x => x.e.desc, 50), C_('Rev', x => x.r.rev || ''), C_('Submitted', x => isoOf(x.r.sub) || x.r.sub || ''), C_('Replied', x => isoOf(x.r.reply) || x.r.reply || ''),
+  C_('Rev status', x => x.r.status || ''), C_('Latest status', x => x.e.status), C_('Court', x => x.e.court), C_('Days in court', x => x.e.courtDays),
+  C_('Aging days', x => x.e.aging), C_('Baseline finish', x => x.e.meta.bl), C_('Float days', x => x.e.meta.float), C_('P6 activity', x => x.e.meta.act), C_('Link', x => link_(x.r.link || x.e.link), 30)];
+const MATRIX_COLS_ = () => [C_('Latest ref', 'LatestRef', 34), C_('Title', 'Title', 50), C_('Type', 'Type'), C_('Discipline', 'Discipline'), C_('Court', 'Court'), C_('Days in court', 'DaysInCourt'), C_('Attempts', 'Attempts')]
+  .concat(...[1, 2, 3, 4, 5, 6].map(n => [C_(`A${n} rev`, `A${n}_Rev`), C_(`A${n} submitted`, d => isoOf(d[`A${n}_Submitted`]) || d[`A${n}_Submitted`]), C_(`A${n} returned`, d => isoOf(d[`A${n}_Returned`]) || d[`A${n}_Returned`]), C_(`A${n} status`, `A${n}_Status`)]))
+  .concat([C_('Days with consultant', 'DaysWithConsultant'), C_('Days with us', 'DaysWithUs'), C_('Total days', 'TotalDays'), C_('Now', 'CurrentStatus', 24)]);
+const CLOCK_COLS_ = [C_('Ref', 'Ref', 34), C_('Title', 'Title', 50), C_('Type', 'Type'), C_('Rev', 'Rev'), C_('Court', c => c.Court || 'With Consultant', 16), C_('Clock', 'Clock'),
+  C_('Days in court', c => num(c.DaysInCourt || c.DaysWithConsultant)), C_('Review days', 'ReviewDays'), C_('Due', c => isoOf(c.DueDate) || c.DueDate), C_('Days left', c => num(c.DaysLeft)),
+  C_('Consultant', c => c.ConsultantStatus || c.Status, 20), C_('Client', 'ClientStatus', 16), C_('Letters', 'LetterRefs', 24), C_('Link', c => link_(c.DriveLink), 30)];
+const DEL_COLS_ = [C_('Latest ref', 'LatestRef', 34), C_('Title', 'Title', 50), C_('Type', 'Type'), C_('Stage', 'Stage'), C_('Latest rev', 'LatestRev'), C_('Revisions', 'Revisions'),
+  C_('Court', 'Court'), C_('Days in court', 'DaysInCourt'), C_('Consultant review days', 'ConsultantReviewDays'), C_('Our resubmit days', 'ContractorResubDays'),
+  C_('Consultant', 'ConsultantStatus', 20), C_('Client', 'ClientStatus', 16), C_('Letters', 'LetterRefs', 24), C_('Link', d => link_(d.DriveLink), 30)];
+const PQD_COLS_ = [C_('Activity', x => x.h.ActivityID), C_('Package', x => x.h.Package, 34), C_('Sub package', x => x.h.SubPackage, 24), C_('Vendor', x => x.h.Vendor, 24),
+  C_('Final status', x => x.h.FinalStatus, 18), C_('Criticality', x => x.h.Criticality), C_('Float', x => x.h.FloatBalance), C_('BL submission', x => isoOf(x.h.BL_Submission)),
+  C_('BL approval', x => isoOf(x.h.BL_Approval)), C_('Impacted submission', x => isoOf(x.h.IMP_Submission)), C_('Impacted approval', x => isoOf(x.h.IMP_Approval)),
+  C_('Rev', x => x.r.Rev || ''), C_('Rev submitted', x => isoOf(x.r.RevSubmitted) || x.r.RevSubmitted || ''), C_('Rev approved', x => isoOf(x.r.RevApproved) || x.r.RevApproved || ''), C_('Rev status', x => x.r.RevStatus || '', 18)];
+const pqdRows_ = list => [].concat(...list.map(p => (p.revs.length ? p.revs : [{}]).map(r => ({ h: p.head, r }))));
+const QA_COLS_ = [C_('Type', 'Type'), C_('Ref', 'Ref', 26), C_('Date', q => isoOf(q.Date) || q.Date), C_('Description', 'Description', 50), C_('Location', 'Location', 24), C_('Status', 'Status'), C_('Code', 'Code'), C_('Received', q => isoOf(q.ReceivedDate) || q.ReceivedDate), C_('Link', q => link_(q.DriveLink), 30)];
+
+const EXPORTS_ = {
+  radar: () => ({ name: 'Submittals radar', sheets: [{ name: 'Radar', cols: RADAR_COLS_, rows: radarRevRows_(radarFilter_(radarItems_())) }] }),
+  qaqc: () => ({ name: 'QA-QC register', sheets: [{ name: 'QA QC', cols: QA_COLS_, rows: qaqcFilter_() }] }),
+  clock: () => ({ name: 'Submittal clock', sheets: [{ name: 'Clock', cols: CLOCK_COLS_, rows: clockFilter_() }] }),
+  tracker: () => ({ name: 'Deliverables', sheets: [{ name: 'Deliverables', cols: DEL_COLS_, rows: delFilter_() }] }),
+  matrix: () => ({ name: 'Submittal matrix', sheets: [{ name: 'Matrix', cols: MATRIX_COLS_(), rows: matrixFilter_() }] }),
+  pqd: () => ({ name: 'Packages PQD', sheets: [{ name: 'PQD', cols: PQD_COLS_, rows: pqdRows_(pqdFilter_()) }] }),
+  allsub: () => ({ name: 'All submittals', sheets: [
+    { name: 'Radar (every revision)', cols: RADAR_COLS_, rows: radarRevRows_(radarItems_()) },
+    { name: 'Matrix', cols: MATRIX_COLS_(), rows: (DB.submittalMatrix || []).slice().sort((a, b) => num(b.TotalDays) - num(a.TotalDays)) },
+    { name: 'Clock', cols: CLOCK_COLS_, rows: DB.submittalClock || [] },
+    { name: 'Deliverables', cols: DEL_COLS_, rows: DB.deliverableTracker || [] },
+    { name: 'PQD', cols: PQD_COLS_, rows: pqdRows_(pqdPackages_()) }
+  ].filter(s => s.rows.length) }),
+  procurement: () => ({ name: 'Procurement', sheets: [{ name: 'Procurement', rows: procFilter_(DB.procurement || []), cols: [C_('Ref', 'Ref', 18), C_('Date', p => isoOf(p.Date) || p.Date), C_('Type', 'SourceType'),
+    C_('Category', 'Category'), C_('Description', 'Description', 50), C_('Action', 'ActionBucket', 24), C_('PO qty', 'PO_Qty'), C_('GRN qty', 'GRN_Qty'), C_('Balance qty', 'Balance_Qty'), C_('Aging days', 'AgingDays'), C_('Remarks', 'Remarks', 40)] }] }),
+  letters: () => ({ name: 'Letter log', sheets: [{ name: 'Letters', rows: letterFilter_(), cols: [C_('Ref', 'Ref', 22), C_('Book', 'Book'), C_('Date', l => isoOf(l.Date) || l.Date), C_('Party', 'Party', 16),
+    C_('Subject', 'Subject', 60), C_('Status', 'Status'), C_('Reply', 'Reply', 20), C_('No reply days', l => (l.AgingDays !== '' && l.AgingDays != null) ? num(l.AgingDays) : ''), C_('Expiry', l => isoOf(l.Expiry) || l.Expiry), C_('Remarks', 'Remarks', 30), C_('Link', l => link_(l.Link), 30)] }] }),
+  tasks: () => ({ name: 'Tasks', sheets: [{ name: 'Tasks', cols: ITEM_COLS_(), rows: teamSafe_(tasksFilter_().list) }] }),
+  mytasks: () => { const L = myDayLists_(); const tag = (s, l) => l.map(i => Object.assign({ _sec: s }, i));
+    return { name: 'My tasks', sheets: [{ name: 'My tasks', cols: [C_('Section', '_sec', 12)].concat(ITEM_COLS_()),
+      rows: teamSafe_([].concat(tag('Overdue', L.overdue), tag('Due today', L.dueToday), tag('Next 7 days', L.soon), tag('Later', L.later), tag('Done today', L.doneToday))) }] }; },
+  follow: () => { const L = myDayLists_();
+    return { name: 'Follow ups', byPerson: L.people.map(p => ({ name: p.name, heading: p.name, cols: ITEM_COLS_().filter(c => c.label !== 'Owner'), rows: teamSafe_(p.items) })),
+      sheets: [{ name: 'Follow ups', cols: [C_('Person', i => i._p, 16)].concat(ITEM_COLS_()), rows: teamSafe_([].concat(...L.people.map(p => p.items.map(i => Object.assign({ _p: p.name }, i))))) }] }; }
+};
+async function runExport_(kind, mode) {
+  if (!window.P1206X) return toast('Export is still loading. Try again in a moment.', true);
+  try {
+    if (kind === 'allsub') await ensureTabs(VIEW_NEEDS.engineering);
+    const d = EXPORTS_[kind]();
+    const rows = d.sheets.reduce((s, x) => s + x.rows.length, 0);
+    if (!rows) return toast('Nothing to export in this list.', true);
+    const stamp = todayIso();
+    if (mode === 'print') {
+      const sheets = d.byPerson && d.byPerson.length ? d.byPerson : d.sheets;
+      return P1206X.print(`Muttrah Square 1206 · ${d.name}`, sheets, `${fmtDateLong(stamp)} · ${rows} rows${STATE.search ? ' · search: ' + STATE.search : ''}${ME && ME.name ? ' · ' + ME.name : ''}`);
+    }
+    await P1206X.xlsx(`1206 ${d.name} ${stamp}.xlsx`, d.sheets);
+    toast(`Excel ready: ${rows} rows`);
+  } catch (e) { toast('Export failed: ' + e.message, true); }
+}
 </script>
 </body>
 </html>
