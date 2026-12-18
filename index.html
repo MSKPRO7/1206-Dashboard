@@ -231,7 +231,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.17.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.18.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -2616,6 +2616,8 @@ function itemCard_(i, today, kids) {
         const pend = opsFor('Items', i.ID);
         const due = dueOf_(i), src = cleanIds_(i.Source);
         const ev = driveLink(i.EvidenceUrl);
+        const mpt = isMeetingPt_(i), mst = mtgState_(i), rv = reviewOf_(i);
+        const mstCls = mst === 'Reported closed' ? 'bg-emerald-500/15 text-emerald-400' : (mst === 'Carried' ? 'bg-amber-500/15 text-amber-400' : 'bg-blue-500/15 text-blue-400');
         return `<div class="card p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 ${done ? 'opacity-65' : ''}">
           <div class="flex-1 min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -2623,7 +2625,10 @@ function itemCard_(i, today, kids) {
               <span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner)}</span>
               <button onclick="openPartyDrawer('${esc(party)}')" class="badge-party px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(party)}</button>
               ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
-              ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due ? `<span class="txt-muted">· Due ${esc(due ? fmtShort_(due) : cleanIds_(i.Due))}${due && !isoOf(i.Due) ? ' (' + esc(cleanIds_(String(i.Due).replace(/\b\d{1,2}[\s/-]+[A-Za-z]{3}[a-z]*\.?[\s/,-]+\d{4}\b/, ''))) + ')' : ''}</span>` : '')}
+              ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due && !(mpt && !due) ? `<span class="txt-muted">· Due ${esc(due ? fmtShort_(due) : cleanIds_(i.Due))}${due && !isoOf(i.Due) ? ' (' + esc(cleanIds_(String(i.Due).replace(/\b\d{1,2}[\s/-]+[A-Za-z]{3}[a-z]*\.?[\s/,-]+\d{4}\b/, ''))) + ')' : ''}</span>` : '')}
+              ${mpt && !done ? `<span class="px-2 py-0.5 rounded-md ${mstCls} font-semibold">${esc(mst)}</span>` : ''}
+              ${mpt && !done && rv ? `<span class="px-2 py-0.5 rounded-md ${rv < today && mst !== 'Reported closed' ? 'bg-rose-500/15 text-rose-400' : 'bg-slate-500/15 txt-muted'} font-semibold">Meeting ${esc(fmtShort_(rv))}</span>` : ''}
+              ${mpt && i.SourceRef ? `<span class="txt-muted">· ${esc(i.SourceRef)}${i.MoMItem ? ' item ' + esc(i.MoMItem) : ''}</span>` : ''}
               ${i.WaitingOn ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 font-semibold">Waiting on ${esc(i.WaitingOn)}</span>` : ''}
               ${i.ParentID ? `<button onclick="STATE.search='${esc(String(i.ParentID).toLowerCase())}';render()" class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">Part of ${esc(i.ParentID)}</button>` : ''}
               ${kids[i.ID] ? `<span class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">${kids[i.ID]} linked</span>` : ''}
@@ -2632,12 +2637,20 @@ function itemCard_(i, today, kids) {
               ${src ? `<span class="txt-muted">· ${esc(src)}</span>` : ''}
             </div>
             <div class="text-sm font-medium leading-snug break-words ${done ? 'line-through txt-muted' : ''}">${esc(cleanIds_(i.Item))}</div>
+            ${!done && i.NextStep ? `<div class="text-xs"><span class="font-semibold text-blue-400">Next:</span> ${esc(cleanIds_(i.NextStep))}</div>` : ''}
+            ${!done && i.LastUpdate ? `<div class="text-xs txt-muted"><span class="font-semibold">Latest:</span> ${esc(cleanIds_(i.LastUpdate))}</div>` : ''}
             ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(cleanIds_(i.DoneNote))} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
             ${i.Evidence || ev ? `<div class="text-xs text-emerald-400">Proof: ${esc(cleanIds_(i.Evidence))} ${i.EvidenceDate ? `(${esc(i.EvidenceDate)})` : ''} ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" class="underline font-semibold">Photo</a>` : ''}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             <button onclick="openItemHistory('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="History"><i data-lucide="history" class="w-4 h-4"></i></button>
-            ${!canEdit() ? '' : (!done ? `
+            ${!canEdit() || done || !mpt ? '' : `
+              <button onclick="openNextStep_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Next step"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+              ${mst !== 'Reported closed' ? `<button onclick="openReportClosed_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Report closed</button>` : ''}
+              ${isCmUser_() ? `<button onclick="openCloseMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-emerald-400">Close</button>
+              <button onclick="carryMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-amber-400">Carry</button>` : ''}
+            `}
+            ${!canEdit() || (mpt && !done) ? '' : (!done ? `
               <button onclick="snoozeItem('${esc(i.ID)}', 1)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 1 day">+1d</button>
               <button onclick="snoozeItem('${esc(i.ID)}', 3)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 3 days">+3d</button>
               <button onclick="openDoneModal('${esc(i.ID)}')" class="btn-touch px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1">
@@ -2724,10 +2737,10 @@ function viewMeetings() {
         </div>
         ${lastWeekly ? `<div class="flex items-center gap-1.5 text-[11px] txt-muted">Last minutes: ${momLine(lastWeekly) || 'not logged'}</div>` : ''}
       </div>
-      ${carried.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Carried from earlier meetings (${carried.length})</div>
+      ${carried.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Open actions logged on past meetings (${carried.length})</div>
         ${carried.slice(0, 6).map(c => actionRow(c.m, c.a)).join('')}
         ${carried.length > 6 ? `<div class="text-[11px] txt-muted">+${carried.length - 6} more in past meetings</div>` : ''}</div>`
-      : '<div class="text-xs txt-muted">Nothing carried from earlier meetings.</div>'}
+      : '<div class="text-xs txt-muted">No open actions logged on past meetings.</div>'}
     </div>` : '';
 
   return `
@@ -2740,6 +2753,7 @@ function viewMeetings() {
         <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
       </button>
     </div>
+    ${meetingPointsBlock_()}
     ${chaseBlock_()}
     ${nextCard}
     <div class="font-bold text-sm">Upcoming (${upcoming.length})</div>
@@ -2751,6 +2765,74 @@ function viewMeetings() {
     </button>
     ${showPast ? `<div class="grid lg:grid-cols-2 gap-4">${past.map(card).join('')}</div>` : ''}
   `;
+}
+
+/* v7.18: the home of the points from the client minutes. Before the meeting: what is
+   for review, by owner. After it: Close (the minutes say so) or Carry, nothing moves on its own. */
+function meetingPointsBlock_() {
+  const P = meetingPts_(), today = P.today;
+  const q = STATE.search, match = i => !q || JSON.stringify(i).toLowerCase().includes(q);
+  const confirm = P.toConfirm.filter(match), undecided = P.undecided.filter(match);
+  const conf = new Set(P.toConfirm.map(i => i.ID));
+  const waiting = P.reported.filter(i => !conf.has(i.ID)).filter(match);
+  const review = P.review.filter(match);
+  const byOwner = {};
+  review.forEach(i => { const o = String(i.Owner || 'No owner').trim() || 'No owner'; (byOwner[o] = byOwner[o] || []).push(i); });
+  const owners = Object.keys(byOwner).sort((a, b) => byOwner[b].length - byOwner[a].length || a.localeCompare(b));
+  const cards = list => list.slice(0, 40).map(i => itemCard_(i, today)).join('') + (list.length > 40 ? `<div class="text-[11px] txt-muted">Showing 40 of ${list.length}.</div>` : '');
+  const sec = (title, list, tone, hint, open) => list.length ? `<details class="card-sub rounded-xl p-3" ${open ? 'open' : ''}>
+      <summary class="cursor-pointer flex flex-wrap items-center gap-2 text-xs font-bold">${esc(title)} <span class="px-2 py-0.5 rounded-full text-[11px] ${tone}">${list.length}</span></summary>
+      ${hint ? `<div class="text-[11px] txt-muted mt-1">${esc(hint)}</div>` : ''}
+      <div class="mt-2 space-y-2">${cards(list)}</div></details>` : '';
+  const cm = isCmUser_();
+  return `<div class="card p-4 space-y-3 border border-blue-500/30">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="font-bold text-sm">Meeting points (${P.all.length} open)</h2>
+        <div class="text-[11px] txt-muted">Next meeting ${esc(fmtDateLong(P.next))}${P.last ? ' · last ' + esc(fmtShort_(P.last)) + (P.lastMom ? ' (' + esc(P.lastMom) + ')' : ', minutes not in yet') : ''}</div>
+      </div>
+      ${cm ? `<button onclick="openAddMomPoint_()" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-4 h-4"></i> Add MoM point</button>` : ''}
+    </div>
+    <div class="text-[11px] txt-muted">Report closed with proof. It closes when the next minutes record it.${cm ? ' After each meeting, mark every point Close or Carry.' : ''}</div>
+    ${sec('Confirm in the minutes', confirm, 'bg-emerald-500/15 text-emerald-400', cm ? 'Reported closed before the last meeting. Close each one the minutes record.' : '', true)}
+    ${sec('Not marked after the last meeting', undecided, 'bg-rose-500/15 text-rose-400', cm ? 'Close or Carry each one.' : '', undecided.length <= 8)}
+    ${cm && canEdit() && undecided.length > 1 ? `<button onclick="carryAll_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Carry all ${undecided.length} not marked to ${esc(fmtShort_(P.next))}</button>` : ''}
+    ${review.length ? `<div class="space-y-1.5"><div class="text-xs font-bold">For ${esc(fmtShort_(P.next))} by owner (${review.length})</div>
+      ${owners.map(o => `<details class="card-sub rounded-xl p-3" ${owners.length === 1 || q ? 'open' : ''}><summary class="cursor-pointer text-xs font-semibold">${esc(o)} <span class="txt-muted">· ${byOwner[o].length}</span></summary><div class="mt-2 space-y-2">${cards(byOwner[o])}</div></details>`).join('')}</div>` : ''}
+    ${sec('Reported closed, waiting for the minutes', waiting, 'bg-slate-500/15', '', false)}
+    ${!P.all.length ? '<div class="text-xs txt-muted">No open meeting points.</div>' : ''}
+  </div>`;
+}
+function openAddMomPoint_() {
+  const P = meetingPts_();
+  openModal('Add MoM point', `
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">MoM</label><input id="mpMom" value="${esc(P.lastMom || '')}" placeholder="MOM-023" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none uppercase" /></div>
+      <div><label class="text-xs font-semibold">Item no.</label><input id="mpNo" placeholder="4.2" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <div><label class="text-xs font-semibold">Point (short)</label><textarea id="mpItem" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Pile test report to be submitted"></textarea></div>
+    <div><label class="text-xs font-semibold">Next step</label><input id="mpNext" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Geo Building to send the report" /></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Owner</label><input id="mpOwner" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Yuvaraj" /></div>
+      <div><label class="text-xs font-semibold">Review at meeting</label><input id="mpReview" type="date" value="${esc(P.next)}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <div><label class="text-xs font-semibold">Due (optional)</label><input id="mpDue" type="date" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    <button onclick="submitAddMomPoint_()" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save point</button>
+  `);
+}
+function submitAddMomPoint_() {
+  const v = id => (document.getElementById(id).value || '').trim();
+  const m = v('mpMom').toUpperCase().match(/MOM-?\s*(\d+)/);
+  if (!m) return toast('Enter the MoM number, for example MOM-023.', true);
+  if (!v('mpItem')) return toast('Enter the point first.', true);
+  const c = { Item: v('mpItem'), Owner: v('mpOwner') || 'Mahmood', Status: 'Open', Priority: 'High',
+    SourceRef: 'MOM-' + m[1].padStart(3, '0'), MeetingState: 'Open', ReviewAt: v('mpReview') };
+  if (v('mpNo')) c.MoMItem = v('mpNo');
+  if (v('mpNext')) c.NextStep = v('mpNext');
+  if (v('mpDue')) c.Due = v('mpDue');
+  closeModal();
+  queueOp('Items', 'NEW-' + newId().slice(0, 8), 'create', c);
+  toast('Meeting point saved on this device');
 }
 
 /* ============================================================================
@@ -3255,6 +3337,98 @@ async function submitDone(id) {
   queueOp('Items', id, 'update', { Status: 'Done', Evidence: note || 'Photo proof', EvidenceDate: todayIso() }, evidenceId);
   toast(`${id} marked Done`);
 }
+/* ---------- v7.18 meeting points: next step, report closed, close with the MoM, carry ---------- */
+function openNextStep_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  openModal(`Next step · ${id}`, `
+    <div class="text-xs font-medium">${esc(cleanIds_(row.Item))}</div>
+    <div><label class="text-xs font-semibold">The one next step</label><textarea id="nsText" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Geo Building to send pile test report">${esc(row.NextStep || '')}</textarea></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Owner</label><input id="nsOwner" value="${esc(row.Owner || '')}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      <div><label class="text-xs font-semibold">Due (optional)</label><input id="nsDue" type="date" value="${esc(dueOf_(row))}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <p class="text-[11px] txt-muted">The old step is kept in History.</p>
+    <button onclick="submitNextStep_('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save</button>
+  `);
+}
+function submitNextStep_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  const c = {};
+  const t = document.getElementById('nsText').value.trim(), o = document.getElementById('nsOwner').value.trim(), d = document.getElementById('nsDue').value;
+  if (t !== String(row.NextStep || '')) c.NextStep = t;
+  if (o && o !== String(row.Owner || '')) c.Owner = o;
+  if (d && d !== dueOf_(row)) c.Due = d;
+  closeModal();
+  if (!Object.keys(c).length) return toast('No change');
+  queueOp('Items', id, 'update', c);
+  toast(`${id} updated`);
+}
+function openReportClosed_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  openModal(`Report closed · ${id}`, `
+    <div class="text-xs font-medium">${esc(cleanIds_(row.Item))}</div>
+    <div><label class="text-xs font-semibold">Proof note</label><textarea id="dnNote" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. MAS-031 approved 16 Dec"></textarea></div>
+    <div><label class="text-xs font-semibold flex items-center gap-1.5"><i data-lucide="camera" class="w-3.5 h-3.5"></i>Photo (optional)</label>
+      <input id="dnPhoto" type="file" accept="image/*" onchange="previewProof(this)" class="w-full mt-1 text-xs" /></div>
+    <img id="dnPrev" alt="Proof photo" class="hidden w-full max-h-56 object-contain rounded-xl" />
+    <p class="text-[11px] txt-muted">It stays open until the next minutes record it closed.</p>
+    <button onclick="submitReportClosed_('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Report closed</button>
+  `);
+}
+async function submitReportClosed_(id) {
+  const note = (document.getElementById('dnNote').value || '').trim();
+  const file = (document.getElementById('dnPhoto').files || [])[0];
+  if (!note && !file) return toast('Add a proof note or a photo first.', true);
+  let evidenceId = '';
+  if (file) {
+    try { const data = await compressPhoto(file); evidenceId = newId(); await evPut(evidenceId, data); }
+    catch (e) { return toast(e.message, true); }
+  }
+  closeModal();
+  queueOp('Items', id, 'update', { MeetingState: 'Reported closed', Evidence: note || 'Photo proof', EvidenceDate: todayIso() }, evidenceId);
+  toast(`${id} reported closed`);
+}
+function openCloseMtg_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  const mom = meetingPts_().lastMom || '';
+  openModal(`Close · ${id}`, `
+    <div class="text-xs font-medium">${esc(cleanIds_(row.Item))}</div>
+    ${row.Evidence ? `<div class="text-xs text-emerald-400">Proof: ${esc(cleanIds_(row.Evidence))}</div>` : ''}
+    <div><label class="text-xs font-semibold">Minutes that record it closed</label><input id="clMom" value="${esc(mom)}" placeholder="MOM-023" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none uppercase" /></div>
+    <button onclick="submitCloseMtg_('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Close</button>
+  `);
+}
+function submitCloseMtg_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  const m = String(document.getElementById('clMom').value || '').toUpperCase().match(/MOM-?\s*(\d+)/);
+  if (!m) return toast('Enter the MoM number, for example MOM-023.', true);
+  const ref = 'MOM-' + m[1].padStart(3, '0');
+  const ev = [String(row.Evidence || '').trim(), 'Recorded closed in ' + ref].filter(Boolean).join(' · ');
+  closeModal();
+  queueOp('Items', id, 'update', { MeetingState: 'Closed', Status: 'Done', Evidence: ev, EvidenceDate: todayIso() });
+  toast(`${id} closed (${ref})`);
+}
+function carryMtg_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  const today = serverToday(), rv = reviewOf_(row);
+  const to = nextMeetingAfter_(rv && rv >= today ? rv : addDays(today, -1)); // after its own meeting, else the next one
+  queueOp('Items', id, 'update', { MeetingState: 'Carried', ReviewAt: to });
+  toast(`${id} carried to ${fmtShort_(to)}`);
+}
+function carryAll_() {
+  const P = meetingPts_(), q = STATE.search;
+  const list = P.undecided.filter(i => !q || JSON.stringify(i).toLowerCase().includes(q));
+  if (!list.length) return;
+  if (!confirm(`Carry ${list.length} points to the meeting on ${fmtShort_(P.next)}? Close any the minutes record first.`)) return;
+  list.forEach(i => queueOp('Items', i.ID, 'update', { MeetingState: 'Carried', ReviewAt: P.next }));
+  toast(`${list.length} points carried to ${fmtShort_(P.next)}`);
+}
 async function openItemHistory(id) {
   if (/^NEW-/.test(id)) return toast('This task is not saved on the server yet.', true);
   openModal(`History · ${id}`, '<div class="text-xs txt-muted">Loading…</div>');
@@ -3270,7 +3444,7 @@ async function openItemHistory(id) {
 }
 
 /* ---------- Tasks filters ---------- */
-const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'Waiting on Others', 'Done'];
+const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'Meeting points', 'Waiting on Others', 'Done'];
 const isOpenItem = i => !/^(Done|Dropped)$/i.test(String(i.Status || ''));
 const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
 const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.UpdatedAt) || isoOf(i.Updated);
@@ -3303,19 +3477,67 @@ function cleanIds_(s) {
     .replace(/[ \t]{2,}/g, ' ').replace(/^[\s,;:|-]+|[\s,;:|-]+$/g, '').trim();
 }
 const MON3_ = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function textDate_(v) {
+  const m = String(v || '').match(/\b(\d{1,2})[\s/-]+([A-Za-z]{3})[a-z]*\.?[\s/,-]+(\d{4})\b/);
+  const mo = m && MON3_[m[2].toLowerCase()];
+  return mo ? `${m[3]}-${String(mo).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}` : '';
+}
+/* v7.18: Due is a real date only. "Progress Meeting 17 Dec 2026" is the review date
+   (reviewOf_), and it is no longer moved to the next Thursday on its own. */
 function dueOf_(i) {
   const v = i && i.Due, iso = isoOf(v);
   if (iso || !v) return iso;
-  const m = String(v).match(/\b(\d{1,2})[\s/-]+([A-Za-z]{3})[a-z]*\.?[\s/,-]+(\d{4})\b/);
-  const mo = m && MON3_[m[2].toLowerCase()];
-  const d = mo ? `${m[3]}-${String(mo).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}` : '';
-  // v7.15: "Progress Meeting <date>" that has passed is carried to the next weekly meeting (Thursday)
-  if (d && /meeting/i.test(String(v))) { const t = serverToday(); if (d < t) return nextMeetingDay_(t); }
-  return d;
+  if (/meeting/i.test(String(v))) return '';
+  return textDate_(v);
 }
 function nextMeetingDay_(iso) {
   const day = new Date(iso + 'T00:00:00Z').getUTCDay(); // Thursday = 4
   return addDays(iso, (4 - day + 7) % 7);
+}
+/* ---------- v7.18 meeting points: one next step, closed by the next MoM (same rules as V718.js) ---------- */
+function isMeetingPt_(i) {
+  if (!i || /^meeting$/i.test(String(i.Type || '').trim())) return false; // standing agenda rows close as before
+  return /^MOM-\d+/i.test(String(i.SourceRef || '').trim()) || /(^|[^a-z])mom([^a-z]|$)/i.test(String(i.Source || ''));
+}
+function reviewOf_(i) {
+  const x = isoOf(i && i.ReviewAt);
+  if (x) return x;
+  const d = String((i && i.Due) || '');
+  return !isoOf(d) && /meeting/i.test(d) ? textDate_(d) : '';
+}
+const mtgState_ = i => String((i && i.MeetingState) || '').trim() || 'Open';
+const isCmUser_ = () => !ME || can('VIEW_CM_PRIVATE_INBOX');
+function progressDates_() {
+  return [...new Set((DB.meetings || []).filter(m => /progress|weekly/i.test(String(m.Title || '')) && !/cancel/i.test(String(m.Status || '')))
+    .map(m => isoOf(m.Date)).filter(Boolean))].sort();
+}
+function nextMeetingAfter_(iso) {
+  const d = progressDates_().find(x => x > iso);
+  if (d) return d;
+  const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
+  return addDays(iso, ((4 - dow + 7) % 7) || 7);
+}
+/* Where every meeting point stands, worked out from the items on this device so a
+   change shows at once; the meeting dates and the last MoM come from the server. */
+function meetingPts_() {
+  const today = serverToday(), mp = (DB && DB.meetingPoints) || {};
+  const next = mp.next || nextMeetingAfter_(addDays(today, -1));
+  const last = mp.last || progressDates_().filter(d => d < today).pop() || '';
+  const lastMom = mp.lastMom || '';
+  const out = { today, next, last, lastMom, all: [], review: [], reported: [], toConfirm: [], undecided: [] };
+  (DB.items || []).forEach(i => {
+    if (!isMeetingPt_(i) || !isOpenItem(i)) return;
+    const st = mtgState_(i), rv = reviewOf_(i);
+    out.all.push(i);
+    if (st === 'Reported closed') {
+      out.reported.push(i);
+      const since = isoOf(i.EvidenceDate) || isoOf(i.Updated);
+      if (lastMom && last && (!since || last >= since)) out.toConfirm.push(i);
+    }
+    if (!rv || rv >= today) { if ((!rv || rv <= next) && st !== 'Reported closed') out.review.push(i); }
+    else if (st !== 'Reported closed') out.undecided.push(i);
+  });
+  return out;
 }
 function fmtShort_(iso) {
   const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -3333,6 +3555,7 @@ function itemFilterMatch(i, f, today) {
   if (f === 'Done') return /^Done$/i.test(i.Status);
   if (!isOpenItem(i)) return false;
   if (f === 'Overdue') return !!due && due < today;
+  if (f === 'Meeting points') return isMeetingPt_(i);
   if (f === 'Waiting on Others') return !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(i.Status);
   if (f === 'My Today') return isMine(i) && !snoozed && ((due && due <= today) || (!due && /critical|high/i.test(i.Priority || '')));
   return true;
@@ -4099,22 +4322,24 @@ function viewMyDay() {
         <button onclick="STATE.itemFilter='Done';STATE.doneFrom='${addDays(today, -7)}';STATE.doneTo='';setTab('followups')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="history" class="w-4 h-4"></i> Done history</button>
       </div>
     </div>`;
-  const lateFollow = L.follow.filter(i => dueOf_(i) && dueOf_(i) < today).length;
-  const tile = (label, n, cls, sub, go) => `<button onclick="STATE.mdPane='${go}';render()" class="card p-3.5 text-left ${pane === go ? 'border-blue-600' : ''}"><div class="text-[11px] txt-muted font-semibold">${label}</div><div class="text-2xl font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${sub}</div></button>`;
+  // v7.18: one job per tile. Do today, Chase today, meeting points, the top of To check.
+  const doToday = L.overdue.concat(L.dueToday);
+  const chase = L.follow.filter(i => dueOf_(i) && dueOf_(i) <= today);
+  const P = meetingPts_(), toMark = P.undecided.length + (cm ? P.toConfirm.length : 0);
+  const tile = (label, n, cls, sub, go) => `<button onclick="${go === 'meetings' ? "setTab('meetings')" : `STATE.mdPane='${go}';render()`}" class="card p-3.5 text-left ${pane === go ? 'border-blue-600' : ''}"><div class="text-[11px] txt-muted font-semibold">${label}</div><div class="text-2xl font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${sub}</div></button>`;
   const tiles = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-      ${tile('Overdue', L.overdue.length, 'text-rose-400', 'my tasks', 'tasks')}
-      ${tile('Due today', L.dueToday.length, 'text-amber-400', L.doneToday.length + ' done today', 'tasks')}
-      ${tile('Follow ups', L.follow.length, 'text-purple-400', lateFollow + ' past due', 'follow')}
-      ${tile('To check', nCheck, 'text-sky-400', cm ? 'findings waiting' : 'checked findings', 'check')}
+      ${tile('Do today', doToday.length, 'text-rose-400', L.overdue.length + ' overdue · ' + L.doneToday.length + ' done', 'tasks')}
+      ${tile('Chase today', chase.length, 'text-purple-400', 'of ' + L.follow.length + ' follow ups', 'follow')}
+      ${tile('Meeting points', P.review.length, 'text-blue-400', toMark ? toMark + ' to mark' : 'for ' + fmtShort_(P.next), 'meetings')}
+      ${tile('To check', nCheck, 'text-sky-400', cm ? 'top 10 below' : 'checked findings', 'check')}
     </div>`;
   const seg = chipRow_([['tasks', `My tasks (${L.open.length})`], ['follow', `Follow ups (${L.follow.length})`], ['check', `To check (${nCheck})`]], pane, 'STATE.mdPane');
   let body = '';
-  if (pane === 'follow') body = followPane_(L);
-  else if (pane === 'check') body = watchBlock_();
+  if (pane === 'follow') body = followPane_(L, chase);
+  else if (pane === 'check') body = watchBlock_(10);
   else {
     body = `<div class="flex"><div class="ml-auto">${exportBtns_('mytasks')}</div></div>`
-      + myDaySection_('Overdue', L.overdue, 'Nothing overdue.', today, 'bg-rose-500/15 text-rose-400')
-      + myDaySection_('Due today', L.dueToday, 'Nothing due today.', today, 'bg-amber-500/15 text-amber-400')
+      + myDaySection_('Do today', doToday, 'Nothing due or overdue.', today, 'bg-rose-500/15 text-rose-400')
       + (L.soon.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Next 7 days (${L.soon.length})</summary><div class="mt-3 space-y-2">${L.soon.slice(0, 40).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Later or no date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.doneToday.length ? myDaySection_('Done today', L.doneToday, '', today, 'bg-emerald-500/15 text-emerald-400') : '');
@@ -4124,10 +4349,11 @@ function viewMyDay() {
     : workspaceBlock_();
   return `<div class="space-y-4">${head}${tiles}${briefBlock()}<div class="space-y-3">${seg}${body}</div>${ws}</div>`;
 }
-function followPane_(L) {
+function followPane_(L, chase) {
   const today = L.today;
   if (!L.people.length) return `<div class="card p-4 text-center text-xs txt-muted">Nobody owes you anything right now.</div>`;
-  return `<div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[11px] txt-muted">${L.cm ? 'Open items with others, by person. Most past due first.' : 'Items waiting on someone, by person.'}</span>${exportBtns_('follow')}</div>
+  return `${chase && chase.length ? myDaySection_('Chase today', chase, '', today, 'bg-purple-500/15 text-purple-400') + '<div class="text-xs font-bold pt-1">Everyone, by person</div>' : ''}
+    <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[11px] txt-muted">${L.cm ? 'Open items with others, by person. Most past due first.' : 'Items waiting on someone, by person.'}</span>${exportBtns_('follow')}</div>
     ${L.people.map((p, n) => `<details class="card p-3" ${STATE.search || L.people.length === 1 ? 'open' : ''}>
       <summary class="cursor-pointer flex flex-wrap items-center gap-2 text-sm font-bold">${esc(p.name)}
         <span class="px-2 py-0.5 rounded-full text-[11px] bg-slate-500/15">${p.items.length} open</span>
@@ -4152,7 +4378,7 @@ function insSourcePeek_(x) {
   return `<details class="text-[11px]"><summary class="cursor-pointer txt-muted">Source: ${esc(f.Party || (insKind_(x) === 'wa' ? 'WhatsApp' : 'Mail'))}${f.Date ? ' · ' + esc(String(f.Date).slice(0, 16)) : ''}</summary>
     <div class="mt-1 card-sub rounded-lg p-2 space-y-1">${subj ? `<div class="font-semibold">${esc(subj)}</div>` : ''}${snip ? `<div class="txt-muted">${esc(snip.slice(0, 400))}</div>` : ''}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" class="text-blue-400 hover:underline font-semibold">Open mail ↗</a>` : ''}</div></details>`;
 }
-function watchBlock_() {
+function watchBlock_(first) {
   const all = (DB.insights || []).filter(x => !/^Cleared$/i.test(String(x.Status || '')) && insVerdict_(x) !== 'Dismissed');
   const cm = !ME || can('VIEW_CM_PRIVATE_INBOX');
   const canVerify = can('APPROVE_CONFLICTS');
@@ -4163,7 +4389,7 @@ function watchBlock_() {
   const kind = STATE.watchKind || 'all';
   const match = x => (!STATE.search || JSON.stringify(x).toLowerCase().includes(STATE.search)) && (kind === 'all' || insKind_(x) === kind);
   const list = groups[sub].filter(match).sort((a, b) => String(b.Date || '').localeCompare(String(a.Date || '')));
-  const show = STATE.watchShow || 15;
+  const show = STATE.watchShow || first || 15;
   const kinds = [['all', 'All'], ['mail', `Mail (${groups[sub].filter(x => insKind_(x) === 'mail').length})`], ['wa', `WhatsApp (${groups[sub].filter(x => insKind_(x) === 'wa').length})`], ['other', `Other (${groups[sub].filter(x => insKind_(x) === 'other').length})`]];
   const row = x => {
     const by = noToolName_(x.VerifiedBy), note = noToolName_(x.VerifyNote);
