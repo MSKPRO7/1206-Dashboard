@@ -225,7 +225,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.10.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.12.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -1623,7 +1623,7 @@ function viewEngineering() {
     { id: 'tracker', label: `Deliverables (${(DB.deliverableTracker || []).filter(d => d.Court && d.Court !== 'Closed').length} open)` },
     { id: 'matrix', label: `Submittal Matrix (${(DB.submittalMatrix || []).length})` },
     { id: 'pqd', label: `Packages (PQD)${pqdAtRisk_() ? ' · ' + pqdAtRisk_() + ' at risk' : ''}` },
-    { id: 'mom', label: `Client MoM Check (${(DB.momRegister || []).filter(m => m.CheckStatus !== 'Checked').length} to look at)` }
+    { id: 'mom', label: `Client MoM Check (${(DB.momRegister || []).filter(m => !momDone_(m)).length} to look at)` }
   ];
 
   let body = '';
@@ -2217,6 +2217,8 @@ function viewExpenses() {
     </div>`;
 }
 
+// v7.12: a MoM is done when MoM_Check rows are all closed or its iRemarks copy has no CHECK points
+const momDone_ = m => m.CheckStatus === 'Checked' || m.CheckStatus === 'iRemarks ready';
 function viewMomCheck_() {
   const reg = (DB.momRegister || []).slice().sort((a,b) => String(b.MoM_Ref).localeCompare(String(a.MoM_Ref)));
   const chk = DB.momCheck || [];
@@ -2224,7 +2226,7 @@ function viewMomCheck_() {
     <div class="card p-4 space-y-3">
       <div>
         <h2 class="font-extrabold text-base">Client MoM Check (against AHT, wrong, or against records)</h2>
-        <p class="text-xs txt-muted">MoMs from the client MoM folder. Findings come from MoM_Check. "Not checked" means no review row yet.</p>
+        <p class="text-xs txt-muted">MoMs from the client MoM folder. Check comes from the iRemarks copy (Findings = CHECK points) or from MoM_Check rows. "Not checked" means neither exists yet.</p>
       </div>
       ${reg.length ? `<div class="overflow-x-auto max-h-[300px] overflow-y-auto">
         <table class="w-full text-xs">
@@ -2233,7 +2235,7 @@ function viewMomCheck_() {
             ${reg.map(m => `<tr>
               <td class="py-2 pr-3 font-mono font-bold whitespace-nowrap">${esc(m.MoM_Ref)}</td>
               <td class="py-2 pr-3 whitespace-nowrap txt-muted">${esc(m.MeetingDate || '—')}</td>
-              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${m.CheckStatus==='Checked'?badgeClass('done'):m.CheckStatus==='Not checked'?badgeClass('pending'):badgeClass('high')}">${esc(m.CheckStatus)}</span></td>
+              <td class="py-2 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${momDone_(m)?badgeClass('done'):/^Not checked/.test(String(m.CheckStatus||''))?badgeClass('pending'):badgeClass('high')}">${esc(m.CheckStatus)}</span></td>
               <td class="py-2 pr-3">${esc(m.Findings || '—')}</td>
               <td class="py-2">${m.FileLink ? `<a href="${esc(m.FileLink)}" target="_blank" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : '—'}</td>
             </tr>`).join('')}
@@ -2390,7 +2392,7 @@ function itemCard_(i, today, kids) {
           <div class="flex-1 min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span>
-              ${isToDo_(i) ? `<span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 font-semibold" title="Created in Microsoft To Do. Done on either side updates the other on the next sync.">To Do</span>` : ''}
+              ${isToDo_(i) ? `<span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 font-semibold" title="Came from Microsoft To Do (the To Do link was removed in v7.12).">To Do</span>` : ''}
               <span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner)}</span>
               <button onclick="openPartyDrawer('${esc(party)}')" class="badge-party px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(party)}</button>
               ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
