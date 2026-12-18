@@ -5,7 +5,7 @@
    - Data calls (Apps Script) and sign-in calls (Google / Firebase) are never cached.
    - push / notificationclick show the alerts the server sends (FCM data messages).
    Keep VERSION equal to PAGE_VERSION in index.html (the CSS check workflow tests it). */
-const VERSION = '7.17.0';
+const VERSION = '7.18.0';
 const CACHE = 'p1206-cmd-v7.16.0';
 const SHELL = [
   './', './index.html', './manifest.json', './styles.css',
