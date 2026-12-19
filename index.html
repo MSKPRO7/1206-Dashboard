@@ -2878,7 +2878,6 @@ function viewFollowups() {
       ${ITEM_FILTERS.map(f => `
         <button onclick="STATE.itemFilter='${f}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.itemFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f} (${all.filter(x => itemFilterMatch(x, f, today)).length})</button>
       `).join('')}
-      ${(() => { const n = all.filter(x => isOpenItem(x) && isMeetingPt_(x)).length; return n ? `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">${n} MoM points are on Meetings →</button>` : ''; })()}
       <select onchange="STATE.itemOwner=this.value;render()" class="ml-auto px-3 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
         ${owners.map(o => `<option value="${esc(o)}" ${STATE.itemOwner===o?'selected':''}>Owner: ${esc(o)}</option>`).join('')}
       </select>
@@ -2910,7 +2909,9 @@ function itemCard_(i, today, kids) {
         const mpt = isMeetingPt_(i), mst = mtgState_(i), rv = reviewOf_(i);
         const mstCls = mst === 'Reported closed' ? 'bg-emerald-500/15 text-emerald-400' : (mst === 'Carried' ? 'bg-amber-500/15 text-amber-400' : 'bg-blue-500/15 text-blue-400');
         const fk = focusMap_()[String(i.ID)] || '';
-        const linked = isCmUser_() ? (DB.inbox || []).filter(x => String(x.LinkedItemID || '') === String(i.ID)) : [];
+        // v7.77.77: mail and WhatsApp the inbox check matched to this task show on it by themselves, so nobody types the update
+        const linked = isCmUser_() ? (DB.inbox || []).filter(x => (String(x.LinkedItemID || '') === String(i.ID) || (String(x.MatchItemID || '') === String(i.ID) && inboxState_(x) !== 'hidden')))
+          .sort((a, b) => String(b.Date).localeCompare(String(a.Date))) : [];
         return `<div class="card p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 ${done ? 'opacity-65' : ''}">
           <div class="flex-1 min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -2919,7 +2920,7 @@ function itemCard_(i, today, kids) {
               <button onclick="openPartyDrawer('${esc(party)}')" class="badge-party px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(party)}</button>
               ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
               ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due && !(mpt && !due) ? `<span class="txt-muted">· Due ${esc(due ? fmtShort_(due) : cleanIds_(i.Due))}${due && !isoOf(i.Due) ? ' (' + esc(cleanIds_(String(i.Due).replace(/\b\d{1,2}[\s/-]+[A-Za-z]{3}[a-z]*\.?[\s/,-]+\d{4}\b/, ''))) + ')' : ''}</span>` : '')}
-              ${mpt && !done ? `<span class="px-2 py-0.5 rounded-md ${mstCls} font-semibold">${esc(mst)}</span>` : ''}
+              ${mpt && !done ? `<span class="px-2 py-0.5 rounded-md ${mst === 'Reported closed' ? mstCls : 'bg-blue-500/15 text-blue-400'} font-semibold">${mst === 'Reported closed' ? 'Reported closed' : 'MoM point'}</span>` : ''}
               ${mpt && !done && rv ? `<span class="px-2 py-0.5 rounded-md ${rv < today && mst !== 'Reported closed' ? 'bg-rose-500/15 text-rose-400' : 'bg-slate-500/15 txt-muted'} font-semibold">Meeting ${esc(fmtShort_(rv))}</span>` : ''}
               ${mpt && i.SourceRef ? `<span class="txt-muted">· ${esc(i.SourceRef)}${i.MoMItem ? ' item ' + esc(i.MoMItem) : ''}</span>` : ''}
               ${i.WaitingOn ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 font-semibold">Waiting on ${esc(i.WaitingOn)}</span>` : ''}
@@ -2942,13 +2943,8 @@ function itemCard_(i, today, kids) {
             <button onclick="openItemHistory('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="History"><i data-lucide="history" class="w-4 h-4"></i></button>
             ${ME && !done ? `<button onclick="setFocus_('${esc(i.ID)}','${fk === 'VIP' ? '' : 'VIP'}')" class="btn-touch px-2.5 rounded-xl card-sub text-sm font-semibold ${fk === 'VIP' ? 'text-amber-400' : ''}" title="${fk === 'VIP' ? 'Remove from Focus' : 'Add to Focus'}">${fk === 'VIP' ? '★' : '☆'}</button>
               <button onclick="setFocus_('${esc(i.ID)}','${fk === 'Team' ? '' : 'Team'}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold ${fk === 'Team' ? 'text-blue-400' : ''}" title="${fk === 'Team' ? 'Back to my lists' : 'Leave it with the team until done'}">${fk === 'Team' ? 'Mine again' : 'With team'}</button>` : ''}
-            ${!canEdit() || done || !mpt ? '' : `
-              <button onclick="openNextStep_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Next step">Next step</button>
-              ${mst !== 'Reported closed' ? `<button onclick="openReportClosed_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Report closed</button>` : ''}
-              ${isCmUser_() ? `<button onclick="openCloseMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-emerald-400">Close</button>
-              <button onclick="carryMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-amber-400">Carry</button>` : ''}
-            `}
-            ${!canEdit() || (mpt && !done) ? '' : (!done ? `
+            ${!canEdit() || done ? '' : `<button onclick="openMomUpdate_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Latest update, next step, owner, due">Update</button>`}
+            ${!canEdit() ? '' : (!done ? `
               <button onclick="snoozeItem('${esc(i.ID)}', 1)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 1 day">+1d</button>
               <button onclick="snoozeItem('${esc(i.ID)}', 3)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 3 days">+3d</button>
               <button onclick="openDoneModal('${esc(i.ID)}')" class="btn-touch px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1">
@@ -3022,6 +3018,7 @@ function viewMeetings() {
       ${m.Agenda ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold txt-muted uppercase text-[10px]">Agenda</div><div>${esc(m.Agenda)}</div></div>` : ''}
       ${m.Decisions ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold text-emerald-400 uppercase text-[10px]">Decisions</div><div>${esc(m.Decisions)}</div></div>` : ''}
       ${acts.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Actions</div>${acts.map(a => actionRow(m, a)).join('')}</div>` : ''}
+      ${m === next ? meetingPointsBlock_('', true) : ''}
     </div>`;
   };
 
@@ -3031,14 +3028,17 @@ function viewMeetings() {
         <h1 class="text-xl lg:text-2xl font-extrabold">Project Meetings & Actions</h1>
         <p class="text-xs txt-muted">Before the meeting: the agenda and the latest updates. Tasks are closed in Follow-ups.</p>
       </div>
+      <div class="flex flex-wrap items-center gap-1.5">${exportBtns_('chase')}
+      ${isCmUser_() ? `<button onclick="openAddMomPoint_()" class="px-3 py-2 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Add MoM point</button>` : ''}
       <button onclick="openQuickAdd('meeting')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
         <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
-      </button>
+      </button></div>
     </div>
-    ${meetingPointsBlock_(lastWeekly ? momLine(lastWeekly) : '')}
+    ${next ? '' : meetingPointsBlock_('', true)}
     <div class="font-bold text-sm">Upcoming (${upcoming.length})</div>
+    ${next ? `<div>${card(next)}</div>` : ''}
     <div class="grid lg:grid-cols-2 gap-4">
-      ${upcoming.map(card).join('') || '<div class="col-span-full card p-6 text-center text-xs txt-muted">No upcoming meetings.</div>'}
+      ${upcoming.filter(m => m !== next).map(card).join('') || (next ? '' : '<div class="col-span-full card p-6 text-center text-xs txt-muted">No upcoming meetings.</div>')}
     </div>
     <button onclick="STATE.mtgPast=!STATE.mtgPast;render()" class="flex items-center gap-1.5 font-bold text-sm">
       <i data-lucide="${showPast ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4"></i> Past (${past.length})
@@ -3117,7 +3117,7 @@ function openItemCard_(id) {
   if (!i) return;
   openModal(String(id), itemCard_(i, serverToday()), true);
 }
-function meetingPointsBlock_(lastMomHtml) {
+function meetingPointsBlock_(lastMomHtml, inner) {
   const P = meetingPts_(), today = P.today, cm = isCmUser_();
   const lq = String((STATE.ls && STATE.ls.mtg) || '').trim();
   const conf = new Set(P.toConfirm.map(i => i.ID)), und = new Set(P.undecided.map(i => i.ID));
@@ -3146,6 +3146,13 @@ function meetingPointsBlock_(lastMomHtml) {
     </div>`;
   }).join('');
   const nReported = P.all.filter(i => mtgState_(i) === 'Reported closed').length;
+  // v7.77.77 (his words: "this part at the top not required, the one downside is ok with the updates inside"):
+  // the points sit inside the next weekly meeting's card
+  if (inner) return P.all.length ? `<details class="card-sub rounded-xl p-3 space-y-2" ${STATE.mtgPtsClosed ? '' : 'open'} ontoggle="STATE.mtgPtsClosed=!this.open">
+      <summary class="cursor-pointer font-bold text-[11px] uppercase tracking-wide txt-muted">Points to raise (${P.all.length}) · latest update under each · they are tasks in Follow-ups</summary>
+      <div class="mt-2 flex flex-wrap items-center gap-2">${listSearch_('mtg', 'Search ID, point, owner, MoM')}${lq ? shownCount_(pts.length, P.all.length, 'points') : ''}</div>
+      <div data-keep-scroll="mtg" class="mt-2 space-y-2">${secHtml || '<div class="text-xs txt-muted">No meeting points match.</div>'}</div>
+    </details>` : '';
   const wait = typeof chaseWaiting_ === 'function' ? chaseWaiting_() : [];
   return `<div class="card p-4 space-y-3 border border-blue-500/30">
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -3837,7 +3844,7 @@ async function openItemHistory(id) {
 }
 
 /* ---------- Tasks filters ---------- */
-const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'Waiting on Others', 'Done']; // v7.77.77: MoM points live in Meetings only
+const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'MoM points', 'Waiting on Others', 'Done']; // v7.77.77 (his words: "mom points to be added to tasks not seperate"): MoM points are normal tasks; the chip only filters
 const isOpenItem = i => !/^(Done|Dropped)$/i.test(String(i.Status || ''));
 const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
 const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.UpdatedAt) || isoOf(i.Updated);
@@ -3948,8 +3955,8 @@ function itemFilterMatch(i, f, today) {
   if (f === 'Done') return /^Done$/i.test(i.Status);
   if (!isOpenItem(i)) return false;
   if (/^meeting$/i.test(String(i.Type || '').trim())) return false; // round 6 (item 3): standing meeting rows live in the Meetings tab only
-  if (isMeetingPt_(i)) return false; // v7.77.77: MoM points are on the Meetings tab, not in Follow-ups or its count
   if (f === 'Overdue') return !!due && due < today;
+  if (f === 'MoM points') return isMeetingPt_(i);
   if (f === 'Waiting on Others') return !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(i.Status);
   if (f === 'My Today') return isMine(i) && !snoozed && ((due && due <= today) || (!due && /critical|high/i.test(i.Priority || '')));
   return true;
@@ -4810,7 +4817,10 @@ function viewMyDay() {
   const L = myDayLists_(), today = L.today, cm = L.cm;
   const R = reviewList_();
   const rImp = R.filter(c => c.rank === 0).length;
-  const mt = meetingsToday_(today);
+  // v7.77.77 (his words: "my day also cab be interactive with chaning dates so i can see tommow plan")
+  if (STATE.mdDay && (STATE.mdDay < addDays(today, -7) || STATE.mdDay > addDays(today, 30))) STATE.mdDay = '';
+  const day = STATE.mdDay || today;
+  const mt = meetingsToday_(day);
   let pane = STATE.mdPane === 'check' ? 'review' : (STATE.mdPane === 'follow' ? 'tasks' : STATE.mdPane);
   if (!pane) pane = L.vip.some(isOpenItem) ? 'focus' : 'tasks';
   const head = `<div class="flex flex-wrap items-center justify-between gap-3">
@@ -4834,7 +4844,7 @@ function viewMyDay() {
       + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">My other tasks: due later or no due date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.doneToday.length ? myDaySection_('Done today', L.doneToday, '', today, 'bg-emerald-500/15 text-emerald-400') : '');
   }
-  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}<div id="md-list" class="space-y-3">${seg}${body}</div></div>`;
+  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt, day)}<div id="md-list" class="space-y-3">${seg}${body}</div></div>`;
 }
 
 /* Meetings on a day, from the Meetings tab, by time; cancelled ones left out. */
@@ -4845,8 +4855,10 @@ function meetingsToday_(day) {
 
 /* Today's brief, built on the page from live data, so it is always today's. The 07:00 red flags
    (Daily_Brief rows dated today) show under Highlights. */
-function todayBrief_(L, R, mt) {
-  const today = L.today;
+function mdDay_(n) { const t = serverToday(), cur = STATE.mdDay || t; const d = n === 0 ? '' : addDays(cur, n); STATE.mdDay = d === t ? '' : d; render(); }
+function todayBrief_(L, R, mt, day) {
+  const today = day || L.today, realToday = L.today, isToday = today === realToday;
+  const dayWord = isToday ? 'today' : (today === addDays(realToday, 1) ? 'tomorrow' : 'on ' + fmtShort_(today));
   const line = (id, text, cls) => `<div class="flex gap-2 text-xs leading-snug">${id ? `<span class="font-mono font-bold ${cls || 'text-blue-400'} shrink-0">${esc(id)}</span>` : '<span class="txt-muted shrink-0">·</span>'}<span class="min-w-0">${esc(text)}</span></div>`;
   const sec = (title, n, inner, go) => `<div class="card-sub rounded-xl p-3 space-y-1.5"><div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold uppercase tracking-wide txt-muted">${title}${n !== '' ? ` (${n})` : ''}</span>${go || ''}</div>${inner}</div>`;
   const goBtn = (pane, label) => `<button onclick="STATE.mdPane='${pane}';render()" class="text-[11px] text-blue-400 font-semibold">${label} →</button>`;
@@ -4859,9 +4871,9 @@ function todayBrief_(L, R, mt) {
       + (pts.length ? `<details class="ml-10 text-[11px]"><summary class="cursor-pointer text-blue-400 font-semibold">${pts.length} point${pts.length > 1 ? 's' : ''} to raise</summary>
         <div class="mt-1 space-y-0.5">${pts.slice(0, 12).map(p => `<div><span class="font-mono font-bold text-blue-400">${esc(p.id)}</span> ${esc(p.text.slice(0, 110))}${p.owner ? ` <span class="txt-muted">· ${esc(p.owner)}</span>` : ''}</div>`).join('')}${pts.length > 12 ? `<div class="txt-muted">and ${pts.length - 12} more on the Meetings tab</div>` : ''}</div></details>` : '');
   }).join('')
-    : `<div class="text-xs txt-muted">No meetings today${P.next ? '. Next weekly meeting ' + esc(fmtShort_(P.next)) : ''}.</div>`;
-  // must finish today
-  const fin = L.overdue.concat(L.dueToday);
+    : `<div class="text-xs txt-muted">No meetings ${dayWord}${P.next ? '. Next weekly meeting ' + esc(fmtShort_(P.next)) : ''}.</div>`;
+  // must finish today; on another day, my tasks due that day
+  const fin = isToday ? L.overdue.concat(L.dueToday) : L.open.filter(i => dueOf_(i) === today).sort(byDue_);
   // important messages and findings
   // v7.77.77 (his words: "hilights are not a proper way to read and not visual"): Highlights as tiles and staff cards
   const ws = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
@@ -4903,21 +4915,29 @@ function todayBrief_(L, R, mt) {
   const briefHtml = brief.length
     ? `<details class="text-xs" ${STATE.briefOpen ? 'open' : ''} ontoggle="STATE.briefOpen=this.open"><summary class="cursor-pointer font-semibold">Morning red flags (${brief.length})</summary><div class="mt-2 space-y-2">${brief.map((r, i) => briefRow_(r, today, i)).join('')}</div></details>`
     : `<div class="text-[11px] txt-muted">The morning red flags for today are not written yet${latest ? ' (last one ' + esc(fmtShort_(latest)) + ')' : ''}.</div>`;
-  const finLate = L.overdue.length;
-  const finHtml2 = `<button onclick="STATE.mdPane='tasks';render();setTimeout(() => { const el = document.getElementById('md-list'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 50)" class="w-full text-left flex items-center gap-3">
-      <span class="text-3xl font-extrabold ${fin.length ? 'text-rose-400' : 'text-emerald-400'}">${fin.length}</span>
-      <span class="text-[11px] leading-snug">${fin.length ? `${finLate ? `<span class="text-rose-400 font-semibold">${finLate} overdue</span> · ` : ''}${fin.length - finLate} due today<br>` : 'Nothing due today<br>'}<span class="txt-muted">${L.doneToday.length} done today</span></span>
+  HL_.dayDue = ['Due ' + dayWord, fin]; // after highlights_(), which clears HL_
+  const finLate = isToday ? L.overdue.length : 0;
+  const finGo = isToday ? `STATE.mdPane='tasks';render();setTimeout(() => { const el = document.getElementById('md-list'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 50)` : `openHl_('dayDue')`;
+  const finHtml2 = `<button onclick="${finGo}" class="w-full text-left flex items-center gap-3">
+      <span class="text-3xl font-extrabold ${fin.length ? (isToday ? 'text-rose-400' : 'text-blue-400') : 'text-emerald-400'}">${fin.length}</span>
+      <span class="text-[11px] leading-snug">${fin.length ? `${finLate ? `<span class="text-rose-400 font-semibold">${finLate} overdue</span> · ` : ''}${fin.length - finLate} due ${dayWord}<br>` : 'Nothing due ' + dayWord + '<br>'}${isToday ? `<span class="txt-muted">${L.doneToday.length} done today</span>` : fin.slice(0, 3).map(i => `<span class="txt-muted">${esc(i.ID)} ${esc(cleanIds_(i.Item).slice(0, 40))}</span>`).join('<br>')}</span>
     </button>`;
+  const nav = `<div class="flex items-center gap-1">
+      <button onclick="mdDay_(-1)" class="btn-touch px-2 rounded-lg card-sub" title="Day before"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+      <span class="text-[11px] font-semibold px-1 ${isToday ? 'txt-muted' : 'text-blue-400'}">${esc(fmtDateLong(today))}</span>
+      <button onclick="mdDay_(1)" class="btn-touch px-2 rounded-lg card-sub" title="Next day"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+      ${isToday ? '' : `<button onclick="mdDay_(0)" class="btn-touch px-2.5 rounded-lg bg-blue-600 text-white text-[11px] font-semibold">Today</button>`}
+    </div>`;
   return `<div class="card p-4 space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">Daily Brief</h2><span class="text-[11px] txt-muted">${esc(fmtDateLong(today))}</span></div>
+    <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">${isToday ? 'Daily Brief' : 'Plan for ' + esc(fmtDateLong(today))}</h2>${nav}</div>
     <div class="grid md:grid-cols-3 gap-2.5">
-      ${sec('Meetings today', mt.length, mtHtml, `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">Meetings →</button>`)}
-      ${sec('Finish today', '', finHtml2, goBtn('tasks', 'List'))}
+      ${sec('Meetings ' + dayWord, mt.length, mtHtml, `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">Meetings →</button>`)}
+      ${sec(isToday ? 'Finish today' : 'Due ' + dayWord, '', finHtml2, isToday ? goBtn('tasks', 'List') : '')}
       ${(() => { const ev = siteEvents_(today); const tdy = ev.filter(e => e.day === today), tmr = ev.filter(e => e.day !== today);
         const row = e => `<div class="flex gap-2 text-xs leading-snug"><span class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${e.cls}">${esc(e.tag)}</span><span class="min-w-0">${esc(e.text)}<span class="txt-muted"> · ${esc(e.src)}</span></span></div>`;
-        const inner = (tdy.length ? tdy.slice(0, 6).map(row).join('') : '<div class="text-xs txt-muted">No inspection, test or visit found for today.</div>')
-          + (tmr.length ? `<div class="text-[10px] font-bold uppercase tracking-wide txt-muted pt-1">Tomorrow</div>${tmr.slice(0, 3).map(row).join('')}` : '');
-        return sec('Site today', tdy.length, inner, ''); })()}
+        const inner = (tdy.length ? tdy.slice(0, 6).map(row).join('') : `<div class="text-xs txt-muted">No inspection, test or visit found ${dayWord}.</div>`)
+          + (tmr.length ? `<div class="text-[10px] font-bold uppercase tracking-wide txt-muted pt-1">Next day</div>${tmr.slice(0, 3).map(row).join('')}` : '');
+        return sec('Site ' + dayWord, tdy.length, inner, ''); })()}
     </div>
     <div class="space-y-2.5"><div class="text-[11px] font-bold uppercase tracking-wide txt-muted">Highlights</div>
       ${sinceHtml}${staffHtml}${wsHtml}
@@ -4961,7 +4981,7 @@ function siteEvents_(today) {
     days.forEach(day => { if (namesDay_(txt, sent, day)) add(day, cleanIds_(x.Topic || String(x.Summary || '').split(' | ')[0]) || 'Site event', (inboxSrc_(x) === 'wa' ? 'WhatsApp' : 'Mail') + ' · ' + personName_(x.Party), x.ID); });
   });
   // follow-ups due that day about a test, inspection or visit
-  teamSafe_(DB.items || []).filter(i => isOpenItem(i) && !isMeetingPt_(i) && days.includes(dueOf_(i)) && EVENT_RE_.test(String(i.Item || ''))).forEach(i => add(dueOf_(i), cleanIds_(i.Item), i.ID + ' · ' + (i.Owner || ''), i.ID));
+  teamSafe_(DB.items || []).filter(i => isOpenItem(i) && days.includes(dueOf_(i)) && EVENT_RE_.test(String(i.Item || ''))).forEach(i => add(dueOf_(i), cleanIds_(i.Item), i.ID + ' · ' + (i.Owner || ''), i.ID));
   return out;
 }
 
@@ -4969,7 +4989,7 @@ function siteEvents_(today) {
 const HL_ = {};
 function highlights_(L) {
   const today = L.today, yest = addDays(today, -1), cm = isCmUser_();
-  const pool = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim()) && !isMeetingPt_(i)));
+  const pool = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim())));
   const open = pool.filter(isOpenItem);
   const lastUpd = i => [isoOf(i.UpdatedAt), isoOf(i.Updated), isoOf(i.EvidenceDate)].filter(Boolean).sort().pop() || isoOf(i.CreatedAt) || '';
   const closed = pool.filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) >= yest).sort((a, b) => doneIso_(b).localeCompare(doneIso_(a)));
