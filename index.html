@@ -233,7 +233,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.77.7'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '7.77.77'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -811,10 +811,11 @@ function keepUi_() {
   const focus = ae && ae.id && ae.id.indexOf('ls-') === 0 ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd } : null;
   const scroll = {};
   document.querySelectorAll('[data-keep-scroll]').forEach(el => { scroll[el.getAttribute('data-keep-scroll')] = el.scrollTop; });
-  return { focus, scroll };
+  return { focus, scroll, y: window.scrollY, tab: STATE.tab };
 }
 function restoreUi_(k) {
   if (!k) return;
+  if (k.tab === STATE.tab && k.y) window.scrollTo(0, k.y); // v7.77.77: long lists scroll with the page, so keep its place
   Object.keys(k.scroll).forEach(id => { const el = document.querySelector(`[data-keep-scroll="${id}"]`); if (el) el.scrollTop = k.scroll[id]; });
   if (k.focus) {
     const el = document.getElementById(k.focus.id);
@@ -1577,7 +1578,7 @@ function viewProcurement() {
       <div class="flex flex-wrap items-center gap-2">${listSearch_('proc', 'Search ref, item, remarks')} ${shownCount_(Math.min(filtered.length, 150), filtered.length > 150 ? filtered.length : all.length, filtered.length > 150 ? 'matching rows (first 150 shown)' : 'rows')}</div>
 
       ${filtered.length ? `
-      <div data-keep-scroll="proc-m" class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-[680px] overflow-y-auto pr-1">
+      <div data-keep-scroll="proc-m" class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 pr-1">
         ${filtered.slice(0, 150).map(p => `<div class="card-sub p-3 space-y-1.5 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0"><div class="font-mono font-bold break-all">${esc(p.Ref)}</div><div class="text-[10px] txt-muted">${esc(p.SourceType)} · ${esc(p.Category)} · ${esc(p.Date || '—')}</div></div>
@@ -1801,7 +1802,7 @@ function viewEngineering() {
             ${qTypes.map(t => `<button onclick="STATE.qaType='${t}';render()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${STATE.qaType===t?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${esc(t)}</button>`).join('')}
           </div>
         </div>
-        ${qFilt.length ? `<div data-keep-scroll="qaqc" class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-[680px] overflow-y-auto pr-1">
+        ${qFilt.length ? `<div data-keep-scroll="qaqc" class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 pr-1">
           ${qFilt.map(q => `<div class="card-sub p-3 space-y-1.5 text-xs">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0"><div class="font-mono font-bold break-all">${esc(q.Ref)}</div><div class="text-[10px] txt-muted">${esc(q.Type)} · ${esc(q.Date || '—')}${q.ReceivedDate ? ' · received ' + esc(q.ReceivedDate) : ''}</div></div>
@@ -2285,7 +2286,7 @@ function viewSubmittals_() {
         <select onchange="STATE.subDisc=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${discs.map(t => `<option value="${esc(t)}" ${disc === t ? 'selected' : ''}>Discipline: ${esc(t)}</option>`).join('')}</select>
       </div>
       <p class="text-[11px] txt-muted">${list.length} shown</p>
-      ${list.length ? `<div data-keep-scroll="subs" class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-[680px] overflow-y-auto pr-1">${list.slice(0, lim).map(subCard_).join('')}</div>
+      ${list.length ? `<div data-keep-scroll="subs" class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 pr-1">${list.slice(0, lim).map(subCard_).join('')}</div>
         ${list.length > lim ? `<button onclick="STATE.subLimit=${lim + 120};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${list.length - lim} left)</button>` : ''}`
         : `<div class="p-6 text-center text-xs txt-muted card-sub">Nothing matches this filter.</div>`}
     </div>`;
@@ -2474,7 +2475,7 @@ function viewControl() {
         ${(LAST_.audit = list, exportBtns_('audit'))}
         ${chipRow_(stats.map(x => [x[0], x[1] + ' (' + all.filter(f => (f.Status || 'Open') === x[0]).length + ')']), stat, 'STATE.ctlStat')}
         ${chipRow_(discs.map(d => [d, d === 'All' ? 'All' : d + ' (' + inStat.filter(f => f.Discipline === d).length + ')']), disc, 'STATE.ctlDisc')}
-        ${list.length ? `<div class="space-y-1.5 max-h-[640px] overflow-y-auto pr-1">${list.slice(0, 300).map(f => findingCard_(f, c)).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">${all.length ? 'Nothing here.' : 'No findings yet, or the v7.5 sync has not run.'}</div>`}
+        ${list.length ? `<div class="space-y-1.5 pr-1">${list.slice(0, 300).map(f => findingCard_(f, c)).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">${all.length ? 'Nothing here.' : 'No findings yet, or the v7.5 sync has not run.'}</div>`}
       </div>`;
   } else if (sub === 'clocks') {
     const all = c.clocks || [];
@@ -2565,7 +2566,7 @@ function viewRecords() {
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">${listSearch_('letters', 'Search ref, subject, party')}
           <label class="flex items-center gap-2 text-xs"><input type="checkbox" ${STATE.recReply ? 'checked' : ''} onchange="STATE.recReply=this.checked;render()"> Only reply needed, no reply yet</label>
           ${shownCount_(Math.min(list.length, 300), list.length > 300 ? list.length : all.length, list.length > 300 ? 'matching letters (first 300 shown)' : 'letters')}</div>
-        ${list.length ? `<div data-keep-scroll="letters" class="space-y-1.5 max-h-[620px] overflow-y-auto pr-1">${list.slice(0, 300).map(l => `<div class="card-sub p-2.5 text-xs space-y-1">
+        ${list.length ? `<div data-keep-scroll="letters" class="space-y-1.5 pr-1">${list.slice(0, 300).map(l => `<div class="card-sub p-2.5 text-xs space-y-1">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0"><span class="font-mono font-bold break-all">${esc(l.Ref || '—')}</span> <span class="txt-muted">${esc(l.Book)} · ${esc(l.Date || '')}${l.Party ? ' · ' + esc(l.Party) : ''}</span></div>
             ${waiting(l) ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${num(l.AgingDays) > 7 ? badgeClass('overdue') : badgeClass('pending')}">No reply ${num(l.AgingDays)}d</span>` : (l.Status ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass(l.Status)}">${esc(l.Status)}</span>` : '')}
@@ -2654,7 +2655,7 @@ function viewExpenses() {
       ${types.length > 1 ? chipRow_([['All', 'All types']].concat(types.map(t => [t, t])), typ, 'STATE.pcType') : ''}
       ${typeTop.length ? `<div class="flex flex-wrap gap-1.5 text-[11px]">${typeTop.map(([t, v]) => `<span class="px-2 py-1 rounded-lg card-sub"><span class="txt-muted">${esc(t)}</span> <b>${v.toFixed(3)}</b></span>`).join('')}</div>` : ''}
       <div class="flex flex-wrap items-center gap-2">${listSearch_('expenses', 'Search item, person, voucher')} ${shownCount_(list.length, all.length, 'bills')}</div>
-      ${list.length ? `<div data-keep-scroll="expenses" class="space-y-3 max-h-[640px] overflow-y-auto pr-1">${Object.keys(groups).sort().reverse().map(m => `<div class="space-y-1.5">
+      ${list.length ? `<div data-keep-scroll="expenses" class="space-y-3 pr-1">${Object.keys(groups).sort().reverse().map(m => `<div class="space-y-1.5">
         <div class="flex items-center justify-between text-[11px] font-bold txt-muted px-1"><span>${esc(m)}</span><span>${groups[m].length} bills · ${sum(groups[m]).toFixed(3)} RO</span></div>
         ${groups[m].slice(0, 300).map(p => `<div class="card-sub p-2.5 text-xs flex items-start justify-between gap-2 border-l-4 ${isPaid(p) ? 'border-emerald-500/60' : 'border-amber-500/70'}">
           <div class="min-w-0"><div class="font-semibold line-clamp-2" title="${esc(p.Particulars)}">${esc(p.Particulars || '—')}</div>
@@ -2877,6 +2878,7 @@ function viewFollowups() {
       ${ITEM_FILTERS.map(f => `
         <button onclick="STATE.itemFilter='${f}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.itemFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f} (${all.filter(x => itemFilterMatch(x, f, today)).length})</button>
       `).join('')}
+      ${(() => { const n = all.filter(x => isOpenItem(x) && isMeetingPt_(x)).length; return n ? `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">${n} MoM points are on Meetings →</button>` : ''; })()}
       <select onchange="STATE.itemOwner=this.value;render()" class="ml-auto px-3 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
         ${owners.map(o => `<option value="${esc(o)}" ${STATE.itemOwner===o?'selected':''}>Owner: ${esc(o)}</option>`).join('')}
       </select>
@@ -2891,7 +2893,7 @@ function viewFollowups() {
       <span class="ml-auto txt-muted">${doneShown} done${doneShown > 300 ? ', newest 300 shown' : ''} · search box filters too</span>
     </div>` : ''}
     <div class="flex flex-wrap items-center gap-2">${listSearch_('tasks', 'Search ID, title, owner, note')} ${shownCount_(list.length, isDoneView ? doneShown : all.filter(x => itemFilterMatch(x, STATE.itemFilter, today)).length, 'tasks')}</div>
-    <div data-keep-scroll="tasks" class="space-y-2.5 max-h-[720px] overflow-y-auto pr-1">
+    <div data-keep-scroll="tasks" class="space-y-2.5 pr-1">
       ${list.map(i => itemCard_(i, today, kids)).join('') || '<div class="card p-8 text-center text-xs txt-muted">No tasks match this filter.</div>'}
     </div>
   `;
@@ -3160,7 +3162,7 @@ function meetingPointsBlock_(lastMomHtml) {
       ${lq || who || f !== 'all' ? shownCount_(pts.length, P.all.length, 'points') : ''}
     </div>
     ${cm && canEdit() && P.undecided.length > 1 && (f === 'all' || f === 'unmarked') ? `<button onclick="carryAll_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Carry all ${P.undecided.length} not marked to ${esc(fmtShort_(P.next))}</button>` : ''}
-    <div data-keep-scroll="mtg" class="space-y-2.5 max-h-[900px] overflow-y-auto pr-1">
+    <div data-keep-scroll="mtg" class="space-y-2.5 pr-1">
       ${secHtml || '<div class="text-xs txt-muted">No meeting points match.</div>'}
     </div>
     ${wait.length ? `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">Waiting on other parties <span class="txt-muted">· ${wait.length} findings</span></summary>
@@ -3837,7 +3839,7 @@ async function openItemHistory(id) {
 }
 
 /* ---------- Tasks filters ---------- */
-const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'Meeting points', 'Waiting on Others', 'Done'];
+const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'Waiting on Others', 'Done']; // v7.77.77: MoM points live in Meetings only
 const isOpenItem = i => !/^(Done|Dropped)$/i.test(String(i.Status || ''));
 const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
 const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.UpdatedAt) || isoOf(i.Updated);
@@ -3948,8 +3950,8 @@ function itemFilterMatch(i, f, today) {
   if (f === 'Done') return /^Done$/i.test(i.Status);
   if (!isOpenItem(i)) return false;
   if (/^meeting$/i.test(String(i.Type || '').trim())) return false; // round 6 (item 3): standing meeting rows live in the Meetings tab only
+  if (isMeetingPt_(i)) return false; // v7.77.77: MoM points are on the Meetings tab, not in Follow-ups or its count
   if (f === 'Overdue') return !!due && due < today;
-  if (f === 'Meeting points') return isMeetingPt_(i);
   if (f === 'Waiting on Others') return !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(i.Status);
   if (f === 'My Today') return isMine(i) && !snoozed && ((due && due <= today) || (!due && /critical|high/i.test(i.Priority || '')));
   return true;
@@ -4821,25 +4823,18 @@ function viewMyDay() {
     </div>`;
   const doToday = L.overdue.concat(L.dueToday);
   const vipOpen = L.vip.filter(isOpenItem), vipLate = vipOpen.filter(i => dueOf_(i) && dueOf_(i) < today).length;
-  const tile = (label, n, cls, sub, go) => `<button onclick="${go === 'meetings' ? "setTab('meetings')" : `STATE.mdPane='${go}';render()`}" class="card p-3.5 text-left ${pane === go ? 'border-blue-600' : ''}"><div class="text-[11px] txt-muted font-semibold">${label}</div><div class="text-2xl font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${sub}</div></button>`;
-  const tiles = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-      ${tile('Finish today', doToday.length, 'text-rose-400', L.overdue.length + ' overdue · ' + L.doneToday.length + ' done', 'tasks')}
-      ${tile('Focus', vipOpen.length, 'text-amber-400', (vipLate ? vipLate + ' overdue · ' : '') + L.team.length + ' with team', 'focus')}
-      ${tile('To review', R.length, 'text-sky-400', rImp + ' important', 'review')}
-      ${tile('Meetings today', mt.length, 'text-blue-400', mt.length ? esc(mt[0].Time || '') + ' ' + esc(String(mt[0].Title || '').slice(0, 24)) : 'none today', 'meetings')}
-    </div>`;
   const seg = chipRow_([['focus', `Focus (${vipOpen.length})`], ['tasks', `My tasks (${L.open.length})`], ['review', `To review (${R.length})`]], pane, 'STATE.mdPane');
   let body = '';
   if (pane === 'focus') body = focusPane_(L);
   else if (pane === 'review') body = reviewPane_(R);
   else {
     body = `<div class="flex"><div class="ml-auto">${exportBtns_('mytasks')}</div></div>`
-      + myDaySection_('Finish today', doToday, 'Nothing due or overdue.', today, 'bg-rose-500/15 text-rose-400')
+      + myDaySection_('Due today and overdue', doToday, 'Nothing due or overdue.', today, 'bg-rose-500/15 text-rose-400')
       + (L.soon.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Next 7 days (${L.soon.length})</summary><div class="mt-3 space-y-2">${L.soon.slice(0, 40).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">My other tasks: due later or no due date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.doneToday.length ? myDaySection_('Done today', L.doneToday, '', today, 'bg-emerald-500/15 text-emerald-400') : '');
   }
-  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}${tiles}<div class="space-y-3">${seg}${body}</div></div>`;
+  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}<div id="md-list" class="space-y-3">${seg}${body}</div></div>`;
 }
 
 /* Meetings on a day, from the Meetings tab, by time; cancelled ones left out. */
@@ -4867,52 +4862,121 @@ function todayBrief_(L, R, mt) {
     : `<div class="text-xs txt-muted">No meetings today${P.next ? '. Next weekly meeting ' + esc(fmtShort_(P.next)) : ''}.</div>`;
   // must finish today
   const fin = L.overdue.concat(L.dueToday);
-  const finHtml = fin.length ? fin.slice(0, 5).map(i => line(i.ID, cleanIds_(i.Item).slice(0, 120) + (dueOf_(i) && dueOf_(i) < today ? ' (due ' + fmtShort_(dueOf_(i)) + ')' : ''), dueOf_(i) && dueOf_(i) < today ? 'text-rose-400' : 'text-blue-400')).join('')
-    + (fin.length > 5 ? `<div class="text-[11px] txt-muted">and ${fin.length - 5} more in My tasks</div>` : '')
-    : '<div class="text-xs txt-muted">Nothing due today.</div>';
   // important messages and findings
   const imp = R.filter(c => c.rank === 0);
   const impHtml = imp.length ? imp.slice(0, 4).map(c => line('', reviewTitle_(c).slice(0, 130))).join('')
     + (imp.length > 4 ? `<div class="text-[11px] txt-muted">and ${imp.length - 4} more in To review</div>` : '')
     : `<div class="text-xs txt-muted">${R.length ? 'Nothing marked important. ' + R.length + ' to review.' : 'Nothing waiting.'}</div>`;
-  // highlights: focus overdue, the 07:00 red flags (today's only), follow-ups past due (count only)
-  const hl = [];
-  const vipLate = L.vip.filter(i => isOpenItem(i) && dueOf_(i) && dueOf_(i) < today);
-  if (vipLate.length) hl.push(line('', vipLate.length + ' focus item' + (vipLate.length > 1 ? 's are' : ' is') + ' past due: ' + vipLate.slice(0, 3).map(i => i.ID).join(', ')));
-  const gave = tasksGivenToday_(today);
-  if (gave.length) hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>Tasks you gave today: ${gave.map(g => esc(g.owner) + ' (' + g.items.length + ')').join(', ')}.</span><button onclick="setTab('followups')" class="text-[11px] text-blue-400 font-semibold shrink-0">Follow-ups →</button></div>`);
-  const lateFollow = L.follow.filter(i => dueOf_(i) && dueOf_(i) < today).length;
-  if (lateFollow) hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${lateFollow} follow-ups with others are past due.</span><button onclick="setTab('followups')" class="text-[11px] text-blue-400 font-semibold">Follow-ups →</button></div>`);
-  // v7.77.7 round 4: the workspace (hold points, lookahead, clocks, letters, procurement, petty cash) as one count each
+  // v7.77.77 (his words: "hilights are not a proper way to read and not visual"): Highlights as tiles and staff cards
   const ws = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
   loadWorkspace_();
   const tabs = visibleTabs().map(t => t.id);
-  // round 5: each count opens its list in its own tab, filtered; hold points and the 4-week lookahead are one line
   const wsTotal = k => ws && ws.sections[k] ? num(ws.sections[k].total) : 0;
-  const wsLine = (k, label) => {
-    const go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]);
-    hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${label}</span>${go ? `<button onclick="goWs_('${k}')" class="text-[11px] text-blue-400 font-semibold shrink-0">Open →</button>` : ''}</div>`);
-  };
-  if (ws && (wsTotal('lookahead') || wsTotal('notReady'))) wsLine(wsTotal('notReady') ? 'notReady' : 'lookahead', 'Next 4 weeks (Rev.2): ' + wsTotal('lookahead') + ' activities' + (wsTotal('notReady') ? ', ' + wsTotal('notReady') + ' with hold points not ready.' : '.'));
+  const H = highlights_(L);
+  const tileH = (key, label, n, cls, sub) => `<button onclick="openHl_('${key}')" ${n ? '' : 'disabled'} class="card-sub rounded-xl p-2.5 text-left ${n ? 'hover:ring-1 hover:ring-blue-500' : 'opacity-60'}"><div class="text-[10px] txt-muted font-semibold uppercase tracking-wide">${label}</div><div class="text-xl font-extrabold ${cls}">${n}</div>${sub ? `<div class="text-[10px] txt-muted truncate">${esc(sub)}</div>` : ''}</button>`;
+  const sinceHtml = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      ${tileH('closed', 'Closed since yesterday', H.closed.length, 'text-emerald-400', H.closed.slice(0, 3).map(i => i.ID).join(', '))}
+      ${tileH('added', 'New since yesterday', H.added.length, 'text-blue-400', H.added.slice(0, 3).map(i => i.ID).join(', '))}
+      ${tileH('week', 'Due this week', H.week.length, 'text-amber-400', H.weekLate ? H.weekLate + ' already late' : 'to ' + fmtShort_(addDays(today, 6)))}
+      ${tileH('blocked', 'Blocked', H.blocked.length, 'text-rose-400', 'waiting and past due')}
+    </div>`;
+  const chipH = (key, n, label, cls) => n ? `<button onclick="openHl_('${key}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold ${cls}">${n} ${label}</button>` : '';
+  const staffHtml = H.staff.length ? `<div class="space-y-1.5"><div class="text-[10px] font-bold uppercase tracking-wide txt-muted">Staff</div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">${H.staff.slice(0, 12).map((p, k) => `<div class="card-sub rounded-xl p-2.5 space-y-1.5">
+        <button onclick="openHl_('st${k}o')" class="w-full flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold truncate">${esc(p.name)}</span><span class="text-[11px] txt-muted shrink-0">${p.open.length} open</span></button>
+        <div class="flex flex-wrap gap-1">${chipH('st' + k + 's', p.silent.length, 'silent', 'bg-amber-500/15 text-amber-400')}${chipH('st' + k + 'l', p.late.length, 'late', 'bg-rose-500/15 text-rose-400')}${chipH('st' + k + 'c', p.confirm.length, 'to confirm', 'bg-sky-500/15 text-sky-400')}${!p.silent.length && !p.late.length && !p.confirm.length ? '<span class="text-[10px] text-emerald-400 font-semibold">all updated</span>' : ''}</div>
+      </div>`).join('')}</div></div>` : '';
+  const wsTiles = [];
+  if (ws && (wsTotal('lookahead') || wsTotal('notReady'))) wsTiles.push(['notReady', 'Next 4 weeks', wsTotal('lookahead'), wsTotal('notReady') ? wsTotal('notReady') + ' hold points not ready' : 'activities (Rev.2)']);
   if (ws) (ws.order || []).filter(k => !['tasks', 'lookahead', 'notReady'].includes(k) && wsTotal(k) > 0).forEach(k => {
     const sct = ws.sections[k];
-    const extra = k === 'pettyCash' && sct.summary ? ' (' + esc(sct.summary.totalRO) + ' RO)' : '';
-    wsLine(k, esc(sct.title) + ': ' + wsTotal(k) + extra + '.');
+    wsTiles.push([k, sct.title, wsTotal(k), k === 'pettyCash' && sct.summary ? sct.summary.totalRO + ' RO' : '']);
   });
-  const brief = (DB.dailyBrief || []).filter(r => isoOf(r.Date) === today);
+  const wsHtml = wsTiles.length ? `<div class="space-y-1.5"><div class="text-[10px] font-bold uppercase tracking-wide txt-muted">Workspace</div><div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">${wsTiles.map(([k, label, n, sub]) => {
+      const go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]);
+      return `<button ${go ? `onclick="goWs_('${k}')"` : 'disabled'} class="card-sub rounded-xl p-2.5 text-left ${go ? 'hover:ring-1 hover:ring-blue-500' : ''}"><div class="text-[10px] txt-muted font-semibold truncate">${esc(label)}</div><div class="text-lg font-extrabold">${n}</div>${sub ? `<div class="text-[10px] txt-muted truncate">${esc(sub)}</div>` : ''}</button>`;
+    }).join('')}</div></div>` : '';
+  const gave = tasksGivenToday_(today);
+  const vipLate = L.vip.filter(i => isOpenItem(i) && dueOf_(i) && dueOf_(i) < today);
+  const notes = [];
+  if (vipLate.length) notes.push(`<button onclick="STATE.mdPane='focus';render()" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400">${vipLate.length} focus past due</button>`);
+  if (gave.length) notes.push(`<span class="text-[11px] txt-muted">Given today:</span>` + gave.map(g => `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold card-sub">${esc(g.owner)} ${g.items.length}</span>`).join(''));
+  const brief = (DB.dailyBrief || []).filter(r => isoOf(r.Date) === today && !/^staff check$/i.test(String(r.Question || r.QuestionText || '').trim()));
   const latest = (DB.dailyBrief || []).map(r => isoOf(r.Date)).filter(Boolean).sort().pop();
   const briefHtml = brief.length
     ? `<details class="text-xs" ${STATE.briefOpen ? 'open' : ''} ontoggle="STATE.briefOpen=this.open"><summary class="cursor-pointer font-semibold">Morning red flags (${brief.length})</summary><div class="mt-2 space-y-2">${brief.map((r, i) => briefRow_(r, today, i)).join('')}</div></details>`
     : `<div class="text-[11px] txt-muted">The morning red flags for today are not written yet${latest ? ' (last one ' + esc(fmtShort_(latest)) + ')' : ''}.</div>`;
+  const finLate = L.overdue.length;
+  const finHtml2 = `<button onclick="STATE.mdPane='tasks';render();setTimeout(() => { const el = document.getElementById('md-list'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 50)" class="w-full text-left flex items-center gap-3">
+      <span class="text-3xl font-extrabold ${fin.length ? 'text-rose-400' : 'text-emerald-400'}">${fin.length}</span>
+      <span class="text-[11px] leading-snug">${fin.length ? `${finLate ? `<span class="text-rose-400 font-semibold">${finLate} overdue</span> · ` : ''}${fin.length - finLate} due today<br>` : 'Nothing due today<br>'}<span class="txt-muted">${L.doneToday.length} done today</span></span>
+    </button>`;
   return `<div class="card p-4 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">Daily Brief</h2><span class="text-[11px] txt-muted">${esc(fmtDateLong(today))}</span></div>
-    <div class="grid md:grid-cols-2 gap-2.5">
+    <div class="grid md:grid-cols-3 gap-2.5">
       ${sec('Meetings today', mt.length, mtHtml, `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">Meetings →</button>`)}
-      ${sec('Finish today', fin.length, finHtml, goBtn('tasks', 'My tasks'))}
+      ${sec('Finish today', '', finHtml2, goBtn('tasks', 'List'))}
       ${sec('Important', imp.length, impHtml, goBtn('review', 'To review'))}
-      ${sec('Highlights', '', (hl.join('') || '<div class="text-xs txt-muted">No other highlights.</div>') + briefHtml, '')}
+    </div>
+    <div class="space-y-2.5"><div class="text-[11px] font-bold uppercase tracking-wide txt-muted">Highlights</div>
+      ${sinceHtml}${staffHtml}${wsHtml}
+      ${notes.length ? `<div class="flex flex-wrap items-center gap-1.5">${notes.join('')}</div>` : ''}
+      ${briefHtml}
     </div>
   </div>`;
+}
+
+/* v7.77.77 Highlights data, worked out from the items on this device. Meeting rows and MoM points stay in Meetings. */
+const HL_ = {};
+function highlights_(L) {
+  const today = L.today, yest = addDays(today, -1), cm = isCmUser_();
+  const pool = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim()) && !isMeetingPt_(i)));
+  const open = pool.filter(isOpenItem);
+  const lastUpd = i => [isoOf(i.UpdatedAt), isoOf(i.Updated), isoOf(i.EvidenceDate)].filter(Boolean).sort().pop() || isoOf(i.CreatedAt) || '';
+  const closed = pool.filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) >= yest).sort((a, b) => doneIso_(b).localeCompare(doneIso_(a)));
+  const added = open.filter(i => isoOf(i.CreatedAt) >= yest);
+  const week = open.filter(i => { const d = dueOf_(i); return d && d <= addDays(today, 6); }).sort(byDue_);
+  const weekLate = week.filter(i => dueOf_(i) < today).length;
+  const blocked = open.filter(i => waitingOf_(i) && dueOf_(i) && dueOf_(i) < today).sort(byDue_);
+  // staff cards (CM): one card per person who owns open team items
+  const staff = [];
+  if (cm) {
+    const by = {};
+    const skip = /^(client|consultant|contractor|team|all|aht|store|site|vendor|supplier|subcontractor|planning|procurement|masirah|galfar|mm|tbc|na|none)$/i;
+    open.filter(i => String(i.PrivateToCM || '').toUpperCase() !== 'TRUE' && !isToDo_(i) && !isMine(i)).forEach(i => {
+      String(i.Owner || '').replace(/\bL\s*&\s*V\b|lines\s*(?:&|and)?\s*visions|muscat\s+municipality/ig, ' ').split(/[\/,&+;]| and /i).forEach(part => {
+        const w = part.replace(/\bsupport\b.*$/i, '').replace(/[^A-Za-z\u0600-\u06ff ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+        if (w.length !== 1 || w[0].length < 3 || skip.test(w[0]) || namesMe_(w[0])) return;
+        const k = w[0].toLowerCase(), nm = w[0].charAt(0).toUpperCase() + w[0].slice(1).toLowerCase();
+        const p = by[k] = by[k] || { name: nm, open: [], silent: [], late: [], confirm: [] };
+        if (p.open.includes(i)) return;
+        p.open.push(i);
+        if (mtgState_(i) === 'Reported closed') { p.confirm.push(i); return; }
+        const lu = lastUpd(i);
+        if (!lu || workdays_(lu, today) >= 3) p.silent.push(i);
+        if (dueOf_(i) && dueOf_(i) < today) p.late.push(i);
+      });
+    });
+    Object.keys(by).forEach(k => staff.push(by[k]));
+    staff.sort((a, b) => (b.silent.length + b.late.length) - (a.silent.length + a.late.length) || b.open.length - a.open.length || a.name.localeCompare(b.name));
+  }
+  Object.keys(HL_).forEach(k => delete HL_[k]);
+  Object.assign(HL_, { closed: ['Closed since yesterday', closed], added: ['New since yesterday', added], week: ['Due this week', week], blocked: ['Blocked: waiting and past due', blocked] });
+  staff.forEach((p, k) => { HL_['st' + k + 'o'] = [p.name + ': open', p.open]; HL_['st' + k + 's'] = [p.name + ': no update for 3+ working days', p.silent]; HL_['st' + k + 'l'] = [p.name + ': past due', p.late]; HL_['st' + k + 'c'] = [p.name + ': reported closed, to confirm', p.confirm]; });
+  return { closed, added, week, weekLate, blocked, staff };
+}
+/* working days (Sat-Thu) after a until b */
+function workdays_(a, b) {
+  if (!a || !b || a >= b) return 0;
+  let n = 0, d = a;
+  while (d < b && n < 400) { d = addDays(d, 1); if (new Date(d + 'T00:00:00Z').getUTCDay() !== 5) n++; }
+  return n;
+}
+function openHl_(key) {
+  const h = HL_[key];
+  if (!h || !h[1].length) return;
+  const today = serverToday();
+  openModal(h[0] + ' (' + h[1].length + ')', `<div class="space-y-2">${h[1].slice(0, 80).map(i => itemCard_(i, today)).join('')}${h[1].length > 80 ? `<div class="text-[11px] txt-muted">Showing 80 of ${h[1].length}.</div>` : ''}</div>`);
 }
 
 /* Open points for one meeting today: for the weekly progress meeting, the MoM points due at it
@@ -5301,7 +5365,7 @@ function viewSubmittalMatrix_() {
     </div>
     ${chipRow_([['Open', 'Open'], ['With Us', `With us (${cnt('With Us')})`], ['With Consultant', `With consultant (${cnt('With Consultant')})`], ['With Client', `With client (${cnt('With Client')})`], ['Closed', `Closed (${cnt('Closed')})`], ['All', 'All']], court, 'STATE.mxCourt')}
     <select onchange="STATE.mxType=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${types.map(t => `<option value="${esc(t)}" ${type === t ? 'selected' : ''}>Type: ${esc(t)}</option>`).join('')}</select>
-    ${list.length ? `<div class="space-y-2 max-h-[680px] overflow-y-auto pr-1">${list.slice(0, 200).map(d => `<div class="card-sub p-3 space-y-2">
+    ${list.length ? `<div class="space-y-2 pr-1">${list.slice(0, 200).map(d => `<div class="card-sub p-3 space-y-2">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0"><div class="font-mono font-bold text-xs break-all">${esc(d.LatestRef)}</div><div class="text-[11px] line-clamp-2" title="${esc(d.Title)}">${esc(d.Title)}</div>
           <div class="text-[11px] txt-muted">${esc(d.Type || '')}${d.Discipline ? ' · ' + esc(d.Discipline) : ''} · ${num(d.Attempts)} attempt${num(d.Attempts) === 1 ? '' : 's'}${d.MoreAttempts ? ' (more: ' + esc(d.MoreAttempts) + ')' : ''}</div></div>
@@ -5335,7 +5399,7 @@ function viewSheetIndex_(q) {
       <p class="text-xs txt-muted">The files the dashboard reads, with a link to open them and the path on the G: drive. Refreshed once a day.</p></div>
     ${groups.length > 2 ? chipRow_(groups.map(x => [x, x]), g, 'STATE.shGroup') : ''}
     <div class="flex flex-wrap items-center gap-2">${listSearch_('sheets', 'Search file name, group, path')}${shownCount_(list.length, all.length, 'files')}</div>
-    ${list.length ? `<div class="space-y-1.5 max-h-[640px] overflow-y-auto pr-1" data-keep-scroll="sheets">${list.map(r => `<div class="card-sub p-2.5 text-xs space-y-1">
+    ${list.length ? `<div class="space-y-1.5 pr-1" data-keep-scroll="sheets">${list.map(r => `<div class="card-sub p-2.5 text-xs space-y-1">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0"><div class="font-bold break-words">${esc(r.Name || '—')}</div>
           <div class="text-[11px] txt-muted">${esc(r.Group || '')}${r.Kind ? ' · ' + esc(r.Kind) : ''}${r.Modified ? ' · changed ' + esc(r.Modified) : ''}${r.Source ? ' · ' + esc(r.Source) : ''}</div></div>
@@ -5660,6 +5724,8 @@ if (localStorage.getItem(LS_THEME) === 'sunlight') document.documentElement.clas
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // v7.77.77: an app left open for days (desktop) looks for a new version when it comes back to the front
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); });
   // v7.16: an alert tapped while the app is open opens its tab or item here
   navigator.serviceWorker.addEventListener('message', e => {
     const d = e.data || {};
