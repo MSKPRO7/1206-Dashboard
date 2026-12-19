@@ -27,3 +27,8 @@
 
 ## v7.77.7 XER update (19 Dec 2026)
 - Schedule > Baseline shows blUpdateStrip_(baselineMeta.update): programme update file, data date, actual vs planned progress (Rev.2 WT% weights), variance, forecast finish vs Rev.2 finish. Data from Script Property BASELINE_UPDATE_META (server XerUpdateV7777.js).
+
+## v7.77.77 Meetings past/upcoming, fuller brief, calendar link (19 Dec 2026, his words "divide the meeting to past and upcoming", "brief is good but to short ... when i clivk on open or close it should be pop up with the list", "the calendar why not linked", version unchanged, sw BUILD 2026-12-19g)
+- Meetings list in two sections: Upcoming, then Past (last 30 days), Older behind a toggle. Cards have id mtg-<ID>.
+- meetingBrief_ (upcoming cards): small lines per point (ID opens the card, owner, text, latest word with date; closed lines show the proof), counts open / updated / no news / closed open a wide window (openBriefList_). Relevance meetingRel_: weekly = MoM points + standing items; Masirah/marine = MoM section 4.1 and marine words; water feature words; else title words.
+- Calendar: DB.calendar (CM-only Calendar_Feed, from the AHT Mail CalendarPush script) merges into calendarDays_ by day and title or time; a meeting from the Meetings list opens its brief in a window (openMeetingBrief_).

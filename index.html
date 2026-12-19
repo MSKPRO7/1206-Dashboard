@@ -3003,7 +3003,7 @@ function viewMeetings() {
     const st = stOf(m) || 'Upcoming';
     const acts = actionsOf(m);
     const people = (m._people || []).map(p => esc(p.name)).join(', ');
-    return `<div class="card p-4 space-y-3">
+    return `<div id="mtg-${esc(m.ID || '')}" class="card p-4 space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -3035,9 +3035,13 @@ function viewMeetings() {
       </button></div>
     </div>
     ${meetingCalendar_()}
-    <div class="font-bold text-sm">Meetings: upcoming and the last 30 days</div>
+    <div class="flex items-center gap-2"><span class="font-bold text-sm">Upcoming</span><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-400">${upcoming.length}</span><span class="text-[11px] txt-muted">Each card holds its brief. Tap a count to see the list.</span></div>
     <div class="grid lg:grid-cols-2 gap-4">
-      ${upcoming.concat(past.filter(m => dOf(m) >= addDays(today, -30))).map(card).join('') || '<div class="col-span-full card p-6 text-center text-xs txt-muted">No meetings.</div>'}
+      ${upcoming.map(card).join('') || '<div class="col-span-full card p-6 text-center text-xs txt-muted">No upcoming meetings.</div>'}
+    </div>
+    <div class="flex items-center gap-2 pt-2"><span class="font-bold text-sm">Past, last 30 days</span><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/15 txt-muted">${past.filter(m => dOf(m) >= addDays(today, -30)).length}</span></div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      ${past.filter(m => dOf(m) >= addDays(today, -30)).map(card).join('') || '<div class="col-span-full card p-6 text-center text-xs txt-muted">No meetings in the last 30 days.</div>'}
     </div>
     ${past.some(m => dOf(m) < addDays(today, -30)) ? `<button onclick="STATE.mtgPast=!STATE.mtgPast;render()" class="flex items-center gap-1.5 font-bold text-sm">
       <i data-lucide="${showPast ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4"></i> Older (${past.filter(m => dOf(m) < addDays(today, -30)).length})
@@ -3085,6 +3089,19 @@ function calendarDays_(from, n) {
     if (!ev[d]) return;
     ev[d].push({ type: 'meeting', time: String(m.Time || '').slice(0, 5), title: m.Title || 'Meeting', where: [m.Location, m.Parties].filter(Boolean).join(' · '), status: /cancel/i.test(String(m._status || m.Status || '')) ? 'Cancelled' : '', notes: [], id: m.ID });
   });
+  // v7.77.77 (his words "the calendar why not linked"): his company calendar (Calendar_Feed, CM only), merged by day + title or time
+  (isCmUser_() ? (DB.calendar || []) : []).forEach(c => {
+    const d = String(c.Start || '').slice(0, 10), time = String(c.Start || '').slice(11, 16);
+    if (!ev[d]) return;
+    const reply = String(c.MyStatus || '');
+    let e = ev[d].find(x => x.type === 'meeting' && (near(x.title, c.Title) || (time && x.time === time && x.source !== 'cal')));
+    if (!e) { e = { type: 'meeting', time, title: c.Title || 'Event', where: c.Location || '', status: '', notes: [], id: '', source: 'cal' }; ev[d].push(e); }
+    else if (!e.time && time) e.time = time;
+    if (/declined/i.test(reply)) e.notes.push('You declined');
+    else if (/needs reply/i.test(reply)) { e.status = e.status || 'Needs reply'; }
+    else if (reply) e.notes.push(reply === 'Organizer' ? 'You organise' : 'In your calendar');
+    else e.notes.push('In your calendar');
+  });
   calMails_().forEach(c => {
     if (!ev[c.day]) return;
     let e = ev[c.day].find(x => x.type === 'meeting' && near(x.title, c.title));
@@ -3106,7 +3123,7 @@ function meetingCalendar_() {
   const chip = (txt, cls) => `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${cls}">${esc(txt)}</span>`;
   const evHtml = e => e.type === 'site'
     ? `<div class="rounded-lg p-1.5 text-[11px] leading-snug card-sub">${chip(e.tag, e.cls)} <span>${esc(e.title.slice(0, 70))}</span><div class="text-[10px] txt-muted truncate">${esc(e.where)}</div></div>`
-    : `<div class="rounded-lg p-1.5 text-[11px] leading-snug ${e.status === 'Cancelled' ? 'bg-rose-500/10 line-through opacity-70' : 'bg-blue-500/10'}">
+    : `<div ${/^M-\d+$/.test(String(e.id || '')) ? `onclick="openMeetingBrief_('${esc(e.id)}')" title="Open the brief"` : ''} class="rounded-lg p-1.5 text-[11px] leading-snug ${/^M-\d+$/.test(String(e.id || '')) ? 'cursor-pointer hover:ring-1 ring-blue-500' : ''} ${e.status === 'Cancelled' ? 'bg-rose-500/10 line-through opacity-70' : 'bg-blue-500/10'}">
         <div class="flex flex-wrap items-center gap-1"><span class="font-bold text-blue-400">${esc(e.time || '')}</span>${e.status ? chip(e.status, e.status === 'Cancelled' ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400') : ''}</div>
         <div class="font-semibold">${esc(String(e.title).slice(0, 70))}</div>
         ${e.where ? `<div class="text-[10px] txt-muted truncate">${esc(e.where)}</div>` : ''}
@@ -3128,33 +3145,84 @@ function meetingCalendar_() {
         ${c.events.map(evHtml).join('') || '<div class="text-[10px] txt-muted">Nothing</div>'}
       </div>`).join('')}
     </div>
-    <div class="text-[10px] txt-muted">From the Meetings list, calendar invites and replies in your mail, the IR register, and mail or WhatsApp that name the day.</div>
+    <div class="text-[10px] txt-muted">${isCmUser_() && !(DB.calendar || []).length ? 'Your company calendar is not linked yet (one paste step in the AHT Mail script). ' : ''}From your calendar, the Meetings list, invites and replies in your mail, the IR register, and mail or WhatsApp that name the day. Tap a meeting for its brief.</div>
   </div>`;
 }
-/* a short read-only brief inside an upcoming meeting's card: what changed since the last meeting of the same kind */
-function meetingBrief_(m, all) {
-  const d = isoOf(m.Date), title = String(m.Title || ''), weekly = /weekly|progress/i.test(title);
-  const key = calKey_(title).split(' ').filter(w => !/^(meeting|weekly|progress|coordination|with|site)$/.test(w));
-  const prev = (all || []).filter(x => isoOf(x.Date) < d && x !== m && (weekly ? /weekly|progress/i.test(String(x.Title || '')) : key.some(w => String(x.Title || '').toLowerCase().includes(w))))
-    .map(x => isoOf(x.Date)).sort().pop() || addDays(d, -7);
-  const rel = i => weekly ? (isMeetingPt_(i) || isStanding_(i)) : key.some(w => String(i.Item || '').toLowerCase().includes(w) || String(i.Owner || '').toLowerCase().includes(w));
-  const open = teamSafe_(DB.items || []).filter(i => isOpenItem(i) && rel(i));
-  const ups = [];
-  open.forEach(i => pointUpdates_(i).filter(u => u.date && u.date > prev).forEach(u => ups.push({ id: i.ID, u })));
-  const closed = teamSafe_(DB.items || []).filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) > prev && rel(i));
-  ups.sort((a, b) => String(b.u.date).localeCompare(String(a.u.date)));
-  const quiet = open.filter(i => !pointUpdates_(i).some(u => u.date && u.date > prev)).length;
-  return `<div class="card-sub rounded-xl p-3 space-y-1.5 text-xs">
-    <div class="font-bold txt-muted uppercase text-[10px]">Brief since ${esc(fmtShort_(prev))}</div>
-    <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
-      <span class="px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400">${open.length} open</span>
-      <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">${closed.length} closed since</span>
-      <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">${quiet} with no news</span>
-    </div>
-    ${ups.length ? ups.slice(0, 6).map(x => `<div class="leading-snug"><span class="font-mono font-bold text-blue-400">${esc(x.id)}</span> <span class="font-semibold ${x.u.cls}">${esc(x.u.label)} ${esc(fmtShort_(x.u.date))}:</span> ${esc(String(x.u.text).slice(0, 140))}</div>`).join('') + (ups.length > 6 ? `<div class="text-[11px] txt-muted">and ${ups.length - 6} more updates on these tasks in Follow-ups</div>` : '')
-      : '<div class="txt-muted">No updates on its points since the last meeting.</div>'}
-    ${closed.length ? `<div class="text-[11px] text-emerald-400">Closed: ${closed.slice(0, 8).map(i => esc(i.ID)).join(', ')}</div>` : ''}
+/* v7.77.77 (19 Dec, his words: "brief is good but to short, i want to keep it short into small points but not like
+   this and without details and when i clivk on open or close it should be pop up with the list"): the brief of a
+   meeting = its points in small lines (ID, owner, what, latest word with its date), closed since with the proof,
+   and the counts open a window with the full list. Read only; tasks are closed on their own card. */
+function meetingRel_(m) {
+  const title = String(m.Title || ''), t = title + ' ' + String(m.Parties || '');
+  if (/weekly|progress/i.test(title) && !/masirah|marine|water feature/i.test(title)) return i => isMeetingPt_(i) || isStanding_(i);
+  if (/masirah|marine|quay/i.test(t)) return i => momSectionOf_(i) === '4.1' || /masirah|marine|quay|block|dredg|disposal/i.test(String(i.Item || '') + ' ' + String(i.Owner || ''));
+  if (/water feature|dry deck|nozzle|oase|ips/i.test(t)) return i => /water feature|dry deck|nozzle|oase|\bips\b|borehole|bore well/i.test(String(i.Item || '') + ' ' + String(i.LastUpdate || ''));
+  const key = calKey_(title).split(' ').filter(w => w && !/^(meeting|weekly|progress|coordination|with|site)$/.test(w));
+  return i => key.some(w => String(i.Item || '').toLowerCase().includes(w) || String(i.Owner || '').toLowerCase().includes(w));
+}
+function meetingBriefData_(m, all) {
+  const d = isoOf(m.Date), title = String(m.Title || ''), weekly = /weekly|progress/i.test(title) && !/masirah|marine/i.test(title);
+  const key = calKey_(title).split(' ').filter(w => w && !/^(meeting|weekly|progress|coordination|with|site)$/.test(w));
+  const same = x => weekly ? /weekly|progress/i.test(String(x.Title || '')) && !/masirah|marine/i.test(String(x.Title || ''))
+    : (/masirah|marine/i.test(title) ? /masirah|marine/i.test(String(x.Title || '') + ' ' + String(x.Parties || '')) : key.some(w => String(x.Title || '').toLowerCase().includes(w)));
+  const prev = (all || DB.meetings || []).filter(x => isoOf(x.Date) < d && x !== m && same(x)).map(x => isoOf(x.Date)).sort().pop() || addDays(d, -7);
+  const rel = meetingRel_(m);
+  const items = teamSafe_(DB.items || []);
+  const open = items.filter(i => isOpenItem(i) && rel(i));
+  const closed = items.filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) > prev && rel(i));
+  const fresh = i => pointUpdates_(i).find(u => u.date && u.date > prev && u.label !== 'Next step');
+  const updated = open.filter(fresh), quiet = open.filter(i => !fresh(i));
+  const rank = i => (/critical/i.test(String(i.Priority || '')) ? 0 : /high/i.test(String(i.Priority || '')) ? 1 : 2);
+  updated.sort((x, y) => String((fresh(y) || {}).date || '').localeCompare(String((fresh(x) || {}).date || '')) || rank(x) - rank(y));
+  quiet.sort((x, y) => rank(x) - rank(y));
+  return { prev, open, closed, updated, quiet, fresh };
+}
+function briefLine_(i, fresh) {
+  const u = fresh ? fresh(i) : null;
+  const l = u || latestOf_(i);
+  const own = String(i.Owner || '').split(/[;,]/)[0].trim();
+  return `<div class="leading-snug py-1 border-b bdr last:border-0">
+    <div><button onclick="openItemCard_('${esc(i.ID)}')" class="font-mono font-bold text-blue-400 hover:underline">${esc(i.ID)}</button>
+      ${own ? `<span class="px-1.5 rounded bg-slate-500/15 text-[10px] font-semibold">${esc(own)}</span>` : ''}
+      <span>${esc(cleanIds_(i.Item).slice(0, 110))}${cleanIds_(i.Item).length > 110 ? '…' : ''}</span></div>
+    ${/^Done$/i.test(String(i.Status || '')) ? `<div class="text-[11px] text-emerald-400">Closed ${esc(fmtShort_(doneIso_(i)))}: ${esc(cleanIds_(i.Evidence || i.DoneNote || '').slice(0, 140))}</div>`
+      : (l ? `<div class="text-[11px] ${u ? 'text-amber-400' : 'txt-muted'}">${esc(l.label)}${l.date ? ' ' + esc(fmtShort_(l.date)) : ''}: ${esc(String(l.text).replace(/^\[\d{1,2} \w{3}\]:?\s*/, '').slice(0, 140))}</div>` : '<div class="text-[11px] txt-muted">No update yet</div>')}
   </div>`;
+}
+function meetingBrief_(m, all) {
+  const B = meetingBriefData_(m, all), id = esc(m.ID || '');
+  const chip = (kind, n, cls, label) => `<button ${n ? `onclick="openBriefList_('${id}','${kind}')"` : 'disabled'} class="px-2 py-0.5 rounded-full ${cls} ${n ? 'hover:underline cursor-pointer' : 'opacity-60'}">${n} ${label}</button>`;
+  const lines = B.updated.slice(0, 5).concat(B.quiet.slice(0, Math.max(0, 6 - Math.min(5, B.updated.length))));
+  return `<div class="card-sub rounded-xl p-3 space-y-2 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-1.5">
+      <div class="font-bold txt-muted uppercase text-[10px]">Brief since ${esc(fmtShort_(B.prev))}</div>
+      <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+        ${chip('open', B.open.length, 'bg-blue-500/15 text-blue-400', 'open')}
+        ${chip('updated', B.updated.length, 'bg-amber-500/15 text-amber-400', 'updated')}
+        ${chip('quiet', B.quiet.length, 'bg-slate-500/15 txt-muted', 'no news')}
+        ${chip('closed', B.closed.length, 'bg-emerald-500/15 text-emerald-400', 'closed')}
+      </div>
+    </div>
+    ${lines.length ? `<div>${lines.map(i => briefLine_(i, B.fresh)).join('')}</div>` : '<div class="txt-muted">No open points for this meeting.</div>'}
+    ${B.open.length > lines.length ? `<button onclick="openBriefList_('${id}','open')" class="text-[11px] font-semibold text-blue-400 hover:underline">Show all ${B.open.length} open points</button>` : ''}
+    ${B.closed.length ? `<div class="text-[11px] text-emerald-400">Closed since ${esc(fmtShort_(B.prev))}: ${B.closed.slice(0, 10).map(i => `<button onclick="openItemCard_('${esc(i.ID)}')" class="font-semibold hover:underline">${esc(i.ID)}</button>`).join(', ')}</div>` : ''}
+  </div>`;
+}
+function openBriefList_(mid, kind) {
+  const m = (DB.meetings || []).find(x => String(x.ID) === String(mid));
+  if (!m) return;
+  const B = meetingBriefData_(m, DB.meetings || []);
+  const list = { open: B.updated.concat(B.quiet), updated: B.updated, quiet: B.quiet, closed: B.closed }[kind] || [];
+  const name = { open: 'Open points', updated: 'Updated since ' + fmtShort_(B.prev), quiet: 'No news since ' + fmtShort_(B.prev), closed: 'Closed since ' + fmtShort_(B.prev) }[kind];
+  openModal(`${m.Title} · ${fmtShort_(isoOf(m.Date))}: ${name} (${list.length})`,
+    `<div class="text-xs space-y-0.5">${list.map(i => briefLine_(i, B.fresh)).join('') || '<div class="txt-muted">None.</div>'}</div>
+     <div class="text-[11px] txt-muted pt-2">Tap an ID to open its card, where it is updated or closed.</div>`, true);
+}
+function openMeetingBrief_(mid) {
+  const m = (DB.meetings || []).find(x => String(x.ID) === String(mid));
+  if (!m) return;
+  openModal(`${m.Title} · ${fmtDateLong(m.Date)}${m.Time ? ' ' + m.Time : ''}`,
+    `${m.Agenda ? `<div class="card-sub p-3 text-xs mb-2"><div class="font-bold txt-muted uppercase text-[10px]">Agenda</div>${esc(m.Agenda)}</div>` : ''}${meetingBrief_(m, DB.meetings || [])}`, true);
 }
 
 /* v7.77.7 (19 Dec, his words: "like the version that you write in mom, like the agenda and latest
