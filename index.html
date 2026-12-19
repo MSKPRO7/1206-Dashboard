@@ -2908,7 +2908,7 @@ function itemCard_(i, today, kids) {
             ${ME && !done ? `<button onclick="setFocus_('${esc(i.ID)}','${fk === 'VIP' ? '' : 'VIP'}')" class="btn-touch px-2.5 rounded-xl card-sub text-sm font-semibold ${fk === 'VIP' ? 'text-amber-400' : ''}" title="${fk === 'VIP' ? 'Remove from Focus' : 'Add to Focus'}">${fk === 'VIP' ? '★' : '☆'}</button>
               <button onclick="setFocus_('${esc(i.ID)}','${fk === 'Team' ? '' : 'Team'}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold ${fk === 'Team' ? 'text-blue-400' : ''}" title="${fk === 'Team' ? 'Back to my lists' : 'Leave it with the team until done'}">${fk === 'Team' ? 'Mine again' : 'With team'}</button>` : ''}
             ${!canEdit() || done || !mpt ? '' : `
-              <button onclick="openNextStep_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Next step"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+              <button onclick="openNextStep_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Next step">Next step</button>
               ${mst !== 'Reported closed' ? `<button onclick="openReportClosed_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Report closed</button>` : ''}
               ${isCmUser_() ? `<button onclick="openCloseMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-emerald-400">Close</button>
               <button onclick="carryMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-amber-400">Carry</button>` : ''}
@@ -2942,8 +2942,6 @@ function viewMeetings() {
   const weekly = m => /weekly|progress/i.test(String(m.Title || ''));
   const next = upcoming.find(weekly);
   const lastWeekly = past.find(weekly);
-  const carried = [];
-  past.forEach(m => (m._actions || []).forEach(a => { if (a.state !== 'Done') carried.push({ m, a }); }));
   const showPast = !!STATE.mtgPast;
 
   const momLine = m => {
@@ -2992,19 +2990,6 @@ function viewMeetings() {
       ${acts.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Actions</div>${acts.map(a => actionRow(m, a)).join('')}</div>` : ''}
     </div>`;
   };
-  const nextCard = next ? `<div class="card p-4 space-y-2 border border-blue-500/30">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div class="text-[10px] font-bold uppercase txt-muted">Next client meeting</div>
-          <div class="font-bold text-sm">${esc(next.Title)} · ${fmtDateLong(next.Date)}${next.Time ? ' · ' + esc(next.Time) : ''}</div>
-        </div>
-        ${lastWeekly ? `<div class="flex items-center gap-1.5 text-[11px] txt-muted">Last minutes: ${momLine(lastWeekly) || 'not logged'}</div>` : ''}
-      </div>
-      ${carried.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Open actions logged on past meetings (${carried.length})</div>
-        ${carried.slice(0, 6).map(c => actionRow(c.m, c.a)).join('')}
-        ${carried.length > 6 ? `<div class="text-[11px] txt-muted">+${carried.length - 6} more in past meetings</div>` : ''}</div>`
-      : '<div class="text-xs txt-muted">No open actions logged on past meetings.</div>'}
-    </div>` : '';
 
   return `
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -3016,9 +3001,7 @@ function viewMeetings() {
         <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
       </button>
     </div>
-    ${meetingPointsBlock_()}
-    ${chaseBlock_()}
-    ${nextCard}
+    ${meetingPointsBlock_(lastWeekly ? momLine(lastWeekly) : '')}
     <div class="font-bold text-sm">Upcoming (${upcoming.length})</div>
     <div class="grid lg:grid-cols-2 gap-4">
       ${upcoming.map(card).join('') || '<div class="col-span-full card p-6 text-center text-xs txt-muted">No upcoming meetings.</div>'}
@@ -3030,45 +3013,155 @@ function viewMeetings() {
   `;
 }
 
-/* v7.18: the home of the points from the client minutes. Before the meeting: what is
-   for review, by owner. After it: Close (the minutes say so) or Carry, nothing moves on its own. */
-function meetingPointsBlock_() {
-  const P = meetingPts_(), today = P.today;
+/* v7.77.7 (19 Dec, his words: "like the version that you write in mom, like the agenda and latest
+   update ... mom points and under it the latest update"): the meeting points read like the minutes.
+   One list, by MoM section in agenda order (the standing items give each section its line), each
+   point once with its latest update under it. Filters (Confirm in the minutes, Not marked, Reported
+   closed, owner) replace the separate lists and the chase list, so nothing shows twice. */
+const MOM_SECTIONS_ = [
+  { no: '2.1', title: 'HSE', re: /\b(hse|safety|site[- ]?walk|observation|lti|ppe|third[- ]party inspection)\b/i },
+  { no: '3.1', title: 'Progress and programme', re: /\b(kpi|weightage|programme|program|schedule|wpr|progress|look-?ahead|t-0)\b/i },
+  { no: '4.1', title: 'Quay wall and marine', re: /\b(quay|marine|block|dredg\w*|disposal|rock|scour|backfill|diving|al tasnim|st-1\d\d|seabed|cope line|caisson)\b/i },
+  { no: '4.2', title: 'Piling', re: /\b(pile|piles|piling|pile cap|geo ?building|geobuildings?|load test|casing)\b/i },
+  { no: '4.4', title: 'MEP, water feature, lighting and landscape', re: /\b(mep|water feature|lighting|light|landscape|irrigation|softscape|ptc|pump|pumps|electrical|plumbing)\b/i },
+  { no: '5.3', title: 'Steel bridge', re: /\b(steel|bridge|tmd|bearing|bearings)\b/i },
+  { no: '5.1', title: 'Submittals (PQD, MAS, shop drawings, MS)', re: /\b(mas|ms|itp|pqd|shop drawings?|submittal|resubmit|r&r|tq|tqs|method statement|drawings?)\b/i },
+  { no: '6.1', title: 'EOT and claims', re: /\b(eot|claim|claims|extension of time|delay)\b/i },
+  { no: '7.1', title: 'Long-lead finishes and samples', re: /\b(finish|finishing|cladding|stone|kerb|bench|bollard|sample|samples|mock-?up|granite|paving|hardscape|ceramic)\b/i },
+  { no: '10.1', title: 'Drainage', re: /\b(drainage|holding tank|re-?rout\w*)\b/i },
+  { no: '3.2', title: 'Procurement', re: /\b(procure\w*|lpo|quotation|subcontract\w*|supplier|vendor|supplier names)\b/i }
+];
+const MOM_ORDER_ = ['2.1', '3.1', '3.2', '4.1', '4.2', '4.4', '5.1', '5.3', '6.1', '7.1', '10.1', 'other'];
+function momNoOf_(text) { const m = String(text || '').match(/\((\d{1,2}\.\d{1,2})(?:\s*-\s*\d{1,2}\.\d{1,2})?\)/); return m ? m[1] : ''; }
+function momSectionOf_(i) {
+  const no = momNoOf_(i.Item) || String(i.MoMItem || '').match(/^\d{1,2}\.\d{1,2}/)?.[0] || '';
+  if (no) { const sec = MOM_SECTIONS_.find(x => x.no === no) || MOM_SECTIONS_.find(x => x.no.split('.')[0] === no.split('.')[0]); if (sec) return sec.no; }
+  const t = cleanIds_(i.Item) + ' ' + String(i.Owner || '');
+  const hit = MOM_SECTIONS_.find(x => x.re.test(t));
+  return hit ? hit.no : 'other';
+}
+/* the latest word on a point: his note, the hourly check's note, the proof, or the next step */
+function latestOf_(i) {
+  const d = isoOf(i.UpdatedAt) || isoOf(i.EvidenceDate) || isoOf(i.Updated);
+  if (String(i.LastUpdate || '').trim()) return { label: 'Latest', text: cleanIds_(i.LastUpdate), date: d };
+  if (String(i.Evidence || '').trim() && mtgState_(i) === 'Reported closed') return { label: 'Proof', text: cleanIds_(i.Evidence), date: isoOf(i.EvidenceDate) || d };
+  if (String(i.NextStep || '').trim()) return { label: 'Next step', text: cleanIds_(i.NextStep), date: d };
+  return null;
+}
+function momPointRow_(i, P, conf, und) {
+  const today = P.today, st = mtgState_(i), rv = reviewOf_(i), lt = latestOf_(i), cm = isCmUser_();
+  const badge = conf.has(i.ID) ? ['Confirm in the minutes', 'bg-emerald-500/15 text-emerald-400']
+    : und.has(i.ID) ? ['Not marked after the meeting', 'bg-rose-500/15 text-rose-400']
+    : st === 'Reported closed' ? ['Reported closed', 'bg-emerald-500/15 text-emerald-400']
+    : st === 'Carried' ? ['Carried', 'bg-amber-500/15 text-amber-400'] : ['Open', 'bg-blue-500/15 text-blue-400'];
+  const b = (label, fn, cls) => `<button onclick="${fn}" class="btn-touch px-2.5 rounded-xl text-[11px] font-semibold ${cls || 'card-sub'}">${label}</button>`;
+  const id = esc(i.ID);
+  return `<div class="py-2.5 border-b bdr last:border-0 flex flex-col sm:flex-row sm:items-start gap-2">
+    <div class="flex-1 min-w-0 space-y-1">
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <button onclick="openItemHistory('${id}')" class="font-mono font-bold text-blue-400 hover:underline">${id}</button>
+        <span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner || 'No owner')}</span>
+        <span class="px-1.5 py-0.5 rounded-md font-semibold ${badge[1]}">${badge[0]}</span>
+        ${rv && rv !== P.next ? `<span class="${rv < today ? 'text-rose-400' : 'txt-muted'}">meeting ${esc(fmtShort_(rv))}</span>` : ''}
+        ${i.WaitingOn ? `<span class="text-purple-400">waiting on ${esc(i.WaitingOn)}</span>` : ''}
+      </div>
+      <div class="text-sm leading-snug">${esc(cleanIds_(i.Item))}</div>
+      ${lt ? `<div class="text-xs leading-snug"><span class="font-semibold ${lt.label === 'Proof' ? 'text-emerald-400' : 'text-amber-400'}">${lt.label}${lt.date ? ' (' + esc(fmtShort_(lt.date)) + ')' : ''}:</span> ${esc(lt.text)}</div>`
+        : `<div class="text-[11px] txt-muted">No update yet${isoOf(i.Updated) ? ' (last change ' + esc(fmtShort_(isoOf(i.Updated))) + ')' : ''}.</div>`}
+    </div>
+    ${canEdit() ? `<div class="flex flex-wrap gap-1.5 shrink-0">
+      ${b('Update', `openMomUpdate_('${id}')`)}
+      ${st !== 'Reported closed' ? b('Report closed', `openReportClosed_('${id}')`, 'bg-emerald-600 hover:bg-emerald-500 text-white') : ''}
+      ${cm ? b('Close', `openCloseMtg_('${id}')`) + b('Carry', `carryMtg_('${id}')`) : ''}
+    </div>` : ''}
+  </div>`;
+}
+function meetingPointsBlock_(lastMomHtml) {
+  const P = meetingPts_(), today = P.today, cm = isCmUser_();
   const lq = String((STATE.ls && STATE.ls.mtg) || '').trim();
-  const q = STATE.search || lq, match = i => (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search)) && lsMatch_('mtg', i);
-  const confirm = P.toConfirm.filter(match), undecided = P.undecided.filter(match);
-  const conf = new Set(P.toConfirm.map(i => i.ID));
-  const waiting = P.reported.filter(i => !conf.has(i.ID)).filter(match);
-  const review = P.review.filter(match);
-  const byOwner = {};
-  review.forEach(i => { const o = String(i.Owner || 'No owner').trim() || 'No owner'; (byOwner[o] = byOwner[o] || []).push(i); });
-  const owners = Object.keys(byOwner).sort((a, b) => byOwner[b].length - byOwner[a].length || a.localeCompare(b));
-  const cards = list => list.slice(0, 40).map(i => itemCard_(i, today)).join('') + (list.length > 40 ? `<div class="text-[11px] txt-muted">Showing 40 of ${list.length}.</div>` : '');
-  const sec = (title, list, tone, hint, open) => list.length ? `<details class="card-sub rounded-xl p-3" ${open ? 'open' : ''}>
-      <summary class="cursor-pointer flex flex-wrap items-center gap-2 text-xs font-bold">${esc(title)} <span class="px-2 py-0.5 rounded-full text-[11px] ${tone}">${list.length}</span></summary>
-      ${hint ? `<div class="text-[11px] txt-muted mt-1">${esc(hint)}</div>` : ''}
-      <div class="mt-2 space-y-2">${cards(list)}</div></details>` : '';
-  const cm = isCmUser_();
+  const conf = new Set(P.toConfirm.map(i => i.ID)), und = new Set(P.undecided.map(i => i.ID));
+  const f = STATE.momF || 'all', who = STATE.momOwner || '';
+  const keep = i => (f === 'all' || (f === 'confirm' && conf.has(i.ID)) || (f === 'unmarked' && und.has(i.ID)) || (f === 'reported' && mtgState_(i) === 'Reported closed'))
+    && (!who || String(i.Owner || '').trim() === who)
+    && (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search)) && lsMatch_('mtg', i);
+  const pts = P.all.filter(keep);
+  const owners = [...new Set(P.all.map(i => String(i.Owner || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // standing agenda items give the sections their line (one per section, not listed again as points)
+  const standing = {};
+  (DB.items || []).filter(i => isOpenItem(i) && /^meeting$/i.test(String(i.Type || '').trim())).forEach(i => {
+    const no = momSectionOf_(i);
+    (standing[no] = standing[no] || []).push(i);
+  });
+  const bySec = {};
+  pts.forEach(i => { const no = momSectionOf_(i); (bySec[no] = bySec[no] || []).push(i); });
+  const titleOf = no => no === 'other' ? 'Other points' : ((MOM_SECTIONS_.find(x => x.no === no) || {}).title || no);
+  const rank = i => conf.has(i.ID) ? 0 : und.has(i.ID) ? 1 : mtgState_(i) === 'Reported closed' ? 3 : 2;
+  const showSec = no => bySec[no] || (f === 'all' && !who && !lq && !STATE.search && standing[no]);
+  const secHtml = MOM_ORDER_.filter(showSec).map(no => {
+    const list = (bySec[no] || []).sort((a, b) => rank(a) - rank(b) || String(a.ID).localeCompare(String(b.ID), undefined, { numeric: true }));
+    const agenda = (standing[no] || []).map(s => { const lt = latestOf_(s); const txt = cleanIds_(s.Item).replace(/^[^:]*\(\d[\d.\s-]*\)\s*:\s*/, ''); return `<div class="text-xs txt-muted">${esc(txt)} <span class="font-semibold">· ${esc(s.Owner || '')}</span>${lt ? `<div class="text-amber-400">${lt.label}${lt.date ? ' (' + esc(fmtShort_(lt.date)) + ')' : ''}: ${esc(lt.text)}</div>` : ''}</div>`; }).join('');
+    return `<div class="card-sub rounded-xl p-3">
+      <div class="flex items-baseline gap-2"><span class="font-mono font-bold text-blue-400 text-xs">${no === 'other' ? '' : esc(no)}</span><span class="font-bold text-sm">${esc(titleOf(no))}</span><span class="text-[11px] txt-muted">${list.length} point${list.length === 1 ? '' : 's'}</span></div>
+      ${agenda ? `<div class="mt-1 space-y-1">${agenda}</div>` : ''}
+      ${list.length ? `<div class="mt-1">${list.map(i => momPointRow_(i, P, conf, und)).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+  const nReported = P.all.filter(i => mtgState_(i) === 'Reported closed').length;
+  const wait = typeof chaseWaiting_ === 'function' ? chaseWaiting_() : [];
   return `<div class="card p-4 space-y-3 border border-blue-500/30">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="font-bold text-sm">Meeting points (${P.all.length} open)</h2>
-        <div class="text-[11px] txt-muted">Next meeting ${esc(fmtDateLong(P.next))}${P.last ? ' · last ' + esc(fmtShort_(P.last)) + (P.lastMom ? ' (' + esc(P.lastMom) + ')' : ', minutes not in yet') : ''}</div>
+        <div class="text-[11px] txt-muted flex flex-wrap items-center gap-1.5">Next meeting ${esc(fmtDateLong(P.next))}${P.last ? ' · last ' + esc(fmtShort_(P.last)) + (P.lastMom ? ' (' + esc(P.lastMom) + ')' : ', minutes not in yet') : ''} ${lastMomHtml || ''}</div>
       </div>
-      ${cm ? `<button onclick="openAddMomPoint_()" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-4 h-4"></i> Add MoM point</button>` : ''}
+      <div class="flex flex-wrap items-center gap-1.5">
+        ${exportBtns_('chase')}
+        ${cm ? `<button onclick="openAddMomPoint_()" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-4 h-4"></i> Add MoM point</button>` : ''}
+      </div>
     </div>
-    <div class="text-[11px] txt-muted">Report closed with proof. It closes when the next minutes record it.${cm ? ' After each meeting, mark every point Close or Carry.' : ''}</div>
-    ${P.all.length ? `<div class="flex flex-wrap items-center gap-2">${listSearch_('mtg', 'Search ID, point, owner, MoM')} ${lq ? shownCount_(confirm.length + undecided.length + review.length + waiting.length, P.all.length, 'points') : ''}</div>` : ''}
-    <div data-keep-scroll="mtg" class="space-y-3 max-h-[720px] overflow-y-auto pr-1">
-    ${sec('Confirm in the minutes', confirm, 'bg-emerald-500/15 text-emerald-400', cm ? 'Reported closed before the last meeting. Close each one the minutes record.' : '', true)}
-    ${sec('Not marked after the last meeting', undecided, 'bg-rose-500/15 text-rose-400', cm ? 'Close or Carry each one.' : '', undecided.length <= 8)}
-    ${cm && canEdit() && undecided.length > 1 ? `<button onclick="carryAll_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Carry all ${undecided.length} not marked to ${esc(fmtShort_(P.next))}</button>` : ''}
-    ${review.length ? `<div class="space-y-1.5"><div class="text-xs font-bold">For ${esc(fmtShort_(P.next))} by owner (${review.length})</div>
-      ${owners.map(o => `<details class="card-sub rounded-xl p-3" ${owners.length === 1 || q ? 'open' : ''}><summary class="cursor-pointer text-xs font-semibold">${esc(o)} <span class="txt-muted">· ${byOwner[o].length}</span></summary><div class="mt-2 space-y-2">${cards(byOwner[o])}</div></details>`).join('')}</div>` : ''}
-    ${sec('Reported closed, waiting for the minutes', waiting, 'bg-slate-500/15', '', false)}
-    ${!P.all.length ? '<div class="text-xs txt-muted">No open meeting points.</div>' : ''}
+    <div class="text-[11px] txt-muted">Each point once, by MoM section, with its latest update under it. Report closed with proof; it closes when the next minutes record it.${cm ? ' After each meeting, Close or Carry every point.' : ''}</div>
+    <div class="flex flex-wrap items-center gap-2">
+      ${chipRow_([['all', `All (${P.all.length})`], ['confirm', `Confirm in the minutes (${P.toConfirm.length})`], ['unmarked', `Not marked (${P.undecided.length})`], ['reported', `Reported closed (${nReported})`]], f, 'STATE.momF')}
+      <select onchange="STATE.momOwner=this.value;render()" class="px-2.5 py-1.5 rounded-xl card-sub text-xs font-semibold"><option value="">All owners</option>${owners.map(o => `<option ${o === who ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+      ${P.all.length ? listSearch_('mtg', 'Search ID, point, owner, MoM') : ''}
+      ${lq || who || f !== 'all' ? shownCount_(pts.length, P.all.length, 'points') : ''}
     </div>
+    ${cm && canEdit() && P.undecided.length > 1 && (f === 'all' || f === 'unmarked') ? `<button onclick="carryAll_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Carry all ${P.undecided.length} not marked to ${esc(fmtShort_(P.next))}</button>` : ''}
+    <div data-keep-scroll="mtg" class="space-y-2.5 max-h-[900px] overflow-y-auto pr-1">
+      ${secHtml || '<div class="text-xs txt-muted">No meeting points match.</div>'}
+    </div>
+    ${wait.length ? `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">Waiting on other parties <span class="txt-muted">· ${wait.length} findings</span></summary>
+      <div class="mt-2 space-y-1">${wait.map(x => `<div class="text-xs leading-snug">• ${esc(x.Title)} <span class="txt-muted">· ${esc(x.Ref || '')}${x.RespReply ? ' · ' + esc(x.RespReply) : ''} · check again ${esc(fmtShort_(x.RespReopen))}</span></div>`).join('')}</div></details>` : ''}
   </div>`;
+}
+/* Update a point: the latest update (shown under it), the next step, owner and due. */
+function openMomUpdate_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  openModal(`Update · ${id}`, `
+    <div class="text-xs font-medium">${esc(cleanIds_(row.Item))}</div>
+    <div><label class="text-xs font-semibold">Latest update</label><textarea id="muText" rows="3" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Masirah sent Rev.03 on 18 Dec, under review">${esc(row.LastUpdate || '')}</textarea></div>
+    <div><label class="text-xs font-semibold">Next step (optional)</label><input id="muNext" value="${esc(row.NextStep || '')}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Owner</label><input id="muOwner" value="${esc(row.Owner || '')}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      <div><label class="text-xs font-semibold">Due (optional)</label><input id="muDue" type="date" value="${esc(dueOf_(row))}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <p class="text-[11px] txt-muted">The old text is kept in History.</p>
+    <button onclick="submitMomUpdate_('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save</button>`);
+}
+function submitMomUpdate_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  const c = {}, v = k => document.getElementById(k).value.trim();
+  if (v('muText') !== String(row.LastUpdate || '')) c.LastUpdate = v('muText');
+  if (v('muNext') !== String(row.NextStep || '')) c.NextStep = v('muNext');
+  if (v('muOwner') && v('muOwner') !== String(row.Owner || '')) c.Owner = v('muOwner');
+  const d = document.getElementById('muDue').value;
+  if (d && d !== dueOf_(row)) c.Due = d;
+  closeModal();
+  if (!Object.keys(c).length) return toast('No change');
+  queueOp('Items', id, 'update', c);
+  toast(`${id} updated`);
 }
 function openAddMomPoint_() {
   const P = meetingPts_();
@@ -4709,13 +4802,10 @@ function viewMyDay() {
     body = `<div class="flex"><div class="ml-auto">${exportBtns_('mytasks')}</div></div>`
       + myDaySection_('Finish today', doToday, 'Nothing due or overdue.', today, 'bg-rose-500/15 text-rose-400')
       + (L.soon.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Next 7 days (${L.soon.length})</summary><div class="mt-3 space-y-2">${L.soon.slice(0, 40).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
-      + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Later or no date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
+      + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">My other tasks: due later or no due date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.doneToday.length ? myDaySection_('Done today', L.doneToday, '', today, 'bg-emerald-500/15 text-emerald-400') : '');
   }
-  const ws = cm
-    ? `<details class="card p-3" ${STATE.cmWsOpen ? 'open' : ''} ontoggle="STATE.cmWsOpen=this.open"><summary class="cursor-pointer font-bold text-sm">My workspace: lookahead, hold points, clocks, letters</summary><div class="mt-3">${STATE.cmWsOpen ? workspaceBlock_() : ''}</div></details>`
-    : workspaceBlock_();
-  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}${tiles}<div class="space-y-3">${seg}${body}</div>${ws}</div>`;
+  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}${tiles}<div class="space-y-3">${seg}${body}</div></div>`;
 }
 
 /* Meetings on a day, from the Meetings tab, by time; cancelled ones left out. */
@@ -4759,6 +4849,15 @@ function todayBrief_(L, R, mt) {
   if (gave.length) hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>Tasks you gave today: ${gave.map(g => esc(g.owner) + ' (' + g.items.length + ')').join(', ')}.</span><button onclick="setTab('followups')" class="text-[11px] text-blue-400 font-semibold shrink-0">Follow-ups →</button></div>`);
   const lateFollow = L.follow.filter(i => dueOf_(i) && dueOf_(i) < today).length;
   if (lateFollow) hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${lateFollow} follow-ups with others are past due.</span><button onclick="setTab('followups')" class="text-[11px] text-blue-400 font-semibold">Follow-ups →</button></div>`);
+  // v7.77.7 round 4: the workspace (hold points, lookahead, clocks, letters, procurement, petty cash) as one count each
+  const ws = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
+  loadWorkspace_();
+  const tabs = visibleTabs().map(t => t.id);
+  if (ws) (ws.order || []).filter(k => k !== 'tasks' && ws.sections[k] && num(ws.sections[k].total) > 0).forEach(k => {
+    const sct = ws.sections[k], go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]) ? WS_GOTO[k] : '';
+    const extra = k === 'pettyCash' && sct.summary ? ' (' + esc(sct.summary.totalRO) + ' RO)' : '';
+    hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${esc(sct.title)}: ${num(sct.total)}${extra}.</span>${go ? `<button onclick="setTab('${go}')" class="text-[11px] text-blue-400 font-semibold shrink-0">Open →</button>` : ''}</div>`);
+  });
   const brief = (DB.dailyBrief || []).filter(r => isoOf(r.Date) === today);
   const latest = (DB.dailyBrief || []).map(r => isoOf(r.Date)).filter(Boolean).sort().pop();
   const briefHtml = brief.length
