@@ -17,3 +17,10 @@
 - Schedule > Baseline: new default window "Next 4 weeks" = lookahead and hold points in one list; Not ready cards show the note and Make task.
 - Letters: Make task on letters waiting a reply. My Day Highlights: one line for the 4-week lookahead + hold points; every Open goes to its tab with the filter set (goWs_).
 - Removed unused workspaceBlock_, wsRow_, chaseBlock_.
+
+## v7.77.7 round 6 (19 Dec 2026, his words "build all 6", version unchanged)
+- Eng/QA: Radar, Submittal Clock and Deliverables merged into one "Submittals" sub-tab (viewSubmittals_, subsRows_ = Deliverable_Tracker joined with Submittal_Clock by DeliverableID; chips Needs action / With us / With consultant / With client / Rejected / Closed / All). Old ids radar/clock/tracker open it. Export key 'subs'.
+- Rejected PQ/SAR (vendor not accepted) counts as Closed, not "to resubmit" (same rule in TrackerEngineV7).
+- Standing meeting rows (Type Meeting) are out of every Follow-ups filter and the nav badge; they live in Meetings.
+- sheetParts_ splits "DWG No. - ... - status" lines into one chip per drawing group (Quay wall 102-119).
+- One card layout: Procurement table, QA/QC, conflicts, audit and checks tables are cards; Make task (taskBtn_, owner param) replaces "+ Follow-up" / "+ Chase". Titles: Schedule, Procurement, Engineering, QA & Audit.
