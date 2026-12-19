@@ -2921,6 +2921,7 @@ function itemCard_(i, today, kids) {
               ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
               ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due && !(mpt && !due) ? `<span class="txt-muted">· Due ${esc(due ? fmtShort_(due) : cleanIds_(i.Due))}${due && !isoOf(i.Due) ? ' (' + esc(cleanIds_(String(i.Due).replace(/\b\d{1,2}[\s/-]+[A-Za-z]{3}[a-z]*\.?[\s/,-]+\d{4}\b/, ''))) + ')' : ''}</span>` : '')}
               ${mpt && !done ? `<span class="px-2 py-0.5 rounded-md ${mst === 'Reported closed' ? mstCls : 'bg-blue-500/15 text-blue-400'} font-semibold">${mst === 'Reported closed' ? 'Reported closed' : 'MoM point'}</span>` : ''}
+              ${isStanding_(i) && !done ? '<span class="px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400 font-semibold">MoM standing item, every meeting</span>' : ''}
               ${mpt && !done && rv ? `<span class="px-2 py-0.5 rounded-md ${rv < today && mst !== 'Reported closed' ? 'bg-rose-500/15 text-rose-400' : 'bg-slate-500/15 txt-muted'} font-semibold">Meeting ${esc(fmtShort_(rv))}</span>` : ''}
               ${mpt && i.SourceRef ? `<span class="txt-muted">· ${esc(i.SourceRef)}${i.MoMItem ? ' item ' + esc(i.MoMItem) : ''}</span>` : ''}
               ${i.WaitingOn ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 font-semibold">Waiting on ${esc(i.WaitingOn)}</span>` : ''}
@@ -4004,6 +4005,7 @@ function nextMeetingDay_(iso) {
   return addDays(iso, (4 - day + 7) % 7);
 }
 /* ---------- v7.18 meeting points: one next step, closed by the next MoM (same rules as V718.js) ---------- */
+const isStanding_ = i => /^meeting$/i.test(String((i && i.Type) || '').trim());
 function isMeetingPt_(i) {
   if (!i || /^meeting$/i.test(String(i.Type || '').trim())) return false; // standing agenda rows close as before
   return /^MOM-\d+/i.test(String(i.SourceRef || '').trim()) || /(^|[^a-z])mom([^a-z]|$)/i.test(String(i.Source || ''));
@@ -4063,9 +4065,9 @@ function itemFilterMatch(i, f, today) {
   const due = dueOf_(i), snoozed = isoOf(i.SnoozeUntil) > today;
   if (f === 'Done') return /^Done$/i.test(i.Status);
   if (!isOpenItem(i)) return false;
-  if (/^meeting$/i.test(String(i.Type || '').trim())) return false; // round 6 (item 3): standing meeting rows live in the Meetings tab only
+  // v7.77.77 (his words: "mom points to be added to tasks not seperate"): standing MoM items are tasks of their owner too
   if (f === 'Overdue') return !!due && due < today;
-  if (f === 'MoM points') return isMeetingPt_(i);
+  if (f === 'MoM points') return isMeetingPt_(i) || isStanding_(i);
   if (f === 'Waiting on Others') return !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(i.Status);
   if (f === 'My Today') return isMine(i) && !snoozed && ((due && due <= today) || (!due && /critical|high/i.test(i.Priority || '')));
   return true;
