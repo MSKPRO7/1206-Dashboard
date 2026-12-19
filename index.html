@@ -1053,17 +1053,18 @@ function viewToday() {
 /* ============================================================================
    v7.4 (P4.4): Rev.2 baseline view on the Schedule tab
 ============================================================================ */
-const BL_WINDOWS = ['Next 2 weeks', '2-4 weeks', 'Start date passed (Rev.2)', 'Later', 'All'];
+const BL_WINDOWS = ['Next 4 weeks', 'Next 2 weeks', '2-4 weeks', 'Start date passed (Rev.2)', 'Later', 'All']; // v7.77.7 round 5: Next 4 weeks = the lookahead and its hold points in one list
 function blFlagClass_(f) { return f === 'Critical' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : f === 'Near-critical' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'card-sub txt-muted'; }
 function blReadyClass_(r) { return r === 'Ready' ? 'text-emerald-400' : r === 'Not ready' ? 'text-rose-400' : r === 'Check' ? 'text-amber-400' : 'txt-muted'; }
 function viewBaseline_() {
   const all = DB.baseline || [];
   const meta = DB.baselineMeta || {};
   if (!all.length) return `<div class="card p-6 text-center text-xs txt-muted">The Rev.2 baseline is not built yet. It arrives with the first sync after setup 7.4-a.</div>`;
-  const win = STATE.blWin || 'Next 2 weeks', disc = STATE.blDisc || 'All', flag = STATE.blFlag || 'All', ready = STATE.blReady || 'All';
+  const win = STATE.blWin || 'Next 4 weeks', disc = STATE.blDisc || 'All', flag = STATE.blFlag || 'All', ready = STATE.blReady || 'All';
   const discs = ['All', ...[...new Set(all.map(a => a.Discipline).filter(Boolean))].sort()];
   const q = STATE.search || '';
-  const list = all.filter(a => (win === 'All' || a.StartWindow === win) && (disc === 'All' || a.Discipline === disc) &&
+  const soon4 = a => a.StartWindow === 'Next 2 weeks' || a.StartWindow === '2-4 weeks';
+  const list = all.filter(a => (win === 'All' || (win === 'Next 4 weeks' ? soon4(a) : a.StartWindow === win)) && (disc === 'All' || a.Discipline === disc) &&
     (flag === 'All' || a.FloatFlag === flag) && (ready === 'All' || a.Readiness === ready) &&
     (!q || (a.ActID + ' ' + a.Name + ' ' + a.Area + ' ' + a.Zone + ' ' + a.Crew).toLowerCase().includes(q)));
   const cnt = f => all.filter(f).length;
@@ -1088,7 +1089,8 @@ function viewBaseline_() {
         <select onchange="STATE.blReady=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${['All', 'Not ready', 'Check', 'Ready', 'No hold points'].map(d => `<option value="${d}" ${ready === d ? 'selected' : ''}>Hold points: ${d}</option>`).join('')}</select>
       </div>
       <p class="text-[11px] txt-muted">${list.length} shown${meta.builtDay ? ' · built ' + esc(meta.builtDay) : ''}</p>
-      ${list.length ? `<div class="grid md:grid-cols-2 gap-2">${list.slice(0, lim).map(a => `<button onclick="openBaselineActivity('${esc(a.ActID)}')" class="card-sub p-3 space-y-1 text-left w-full">
+      ${win === 'Next 4 weeks' ? `<p class="text-[11px] txt-muted">Activities starting in the next 4 weeks with their hold points. Not ready means an approval (SD, MS, MAS, PQ, permit) is missing; Make task gives the chase to its owner.</p>` : ''}
+      ${list.length ? `<div class="grid md:grid-cols-2 gap-2">${list.slice(0, lim).map(a => `<div role="button" tabindex="0" onclick="openBaselineActivity('${esc(a.ActID)}')" class="card-sub p-3 space-y-1 text-left w-full cursor-pointer">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(a.ActID)}</div><div class="text-xs font-semibold line-clamp-2">${esc(a.Name)}</div></div>
           ${a.FloatFlag ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(a.FloatFlag)}">${esc(a.FloatFlag)}</span>` : ''}
@@ -1096,7 +1098,9 @@ function viewBaseline_() {
         <div class="text-[11px]"><b>${esc(a.FC_Start || a.BL_Start)}</b> to <b>${esc(a.FC_Finish || a.BL_Finish)}</b> · ${num(a.BL_Days)}d · float ${esc(a.TotalFloatDays)}d</div>
         <div class="text-[11px] txt-muted">${esc([a.Discipline, a.Zone, a.Area].filter(Boolean).join(' · '))}</div>
         <div class="text-[11px]"><span class="font-bold ${blReadyClass_(a.Readiness)}">${esc(a.Readiness)}</span>${a.Crew ? ' · ' + esc(a.Crew) : ''}</div>
-      </button>`).join('')}</div>
+        ${/Not ready|Check/.test(a.Readiness || '') && a.ReadyNote ? `<div class="text-[10px] txt-muted line-clamp-2">${esc(a.ReadyNote)}</div>` : ''}
+        ${/Not ready/.test(a.Readiness || '') && soon4(a) ? `<div class="pt-1">${taskBtn_(a.ActID, ('Hold point not ready for ' + a.ActID + ' ' + (a.Name || '') + ' (starts ' + (a.FC_Start || a.BL_Start || '') + ')' + (a.ReadyNote ? ': ' + a.ReadyNote : '')).slice(0, 300), 'Hold points')}</div>` : ''}
+      </div>`).join('')}</div>
       ${list.length > lim ? `<button onclick="STATE.blLimit=${lim + 60};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${list.length - lim} left)</button>` : ''}`
       : `<div class="p-6 text-center text-xs txt-muted card-sub">No activities match these filters.</div>`}
     </div>`;
@@ -1136,38 +1140,8 @@ function loadWorkspace_() {
     .catch(e => { WS_STATE.failedAt = Date.now(); toast('Could not load your My Day: ' + e.message, true); })
     .finally(() => { WS_STATE.loading = false; });
 }
-function wsRow_(key, r) {
-  const t = esc(r.text || '');
-  if (key === 'tasks') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="text-xs font-semibold line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.group || '')}${r.waitingOnMe ? ' · waiting on you' : ''}</div></div><span class="shrink-0 text-[11px] font-bold ${r.overdue ? 'text-rose-400' : 'txt-muted'}">${r.due ? (r.overdue ? 'Overdue ' : 'Due ') + esc(r.due) : 'No due date'}</span></div>`;
-  if (key === 'lookahead' || key === 'notReady') return `<button onclick="openBaselineActivity('${esc(r.id)}')" class="text-left w-full"><div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="text-xs font-semibold line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.start)} to ${esc(r.finish)}${r.zone ? ' · ' + esc(r.zone) : ''}${r.crew ? ' · ' + esc(r.crew) : ''}</div>${r.note ? `<div class="text-[10px] txt-muted line-clamp-2">${esc(r.note)}</div>` : ''}</div><div class="shrink-0 text-right">${r.flag ? `<div class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(r.flag)}">${esc(r.flag)}</div>` : ''}<div class="text-[10px] font-bold ${blReadyClass_(r.readiness)}">${esc(r.readiness)}</div></div></div></button>`;
-  if (key === 'withUs') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.ref)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.status)}</div></div><span class="shrink-0 text-[11px] font-bold text-amber-400">${num(r.days)}d with us</span></div>`;
-  if (key === 'clock') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.ref)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.court)}</div></div><span class="shrink-0 text-[11px] font-bold ${r.daysLeft < 0 ? 'text-rose-400' : 'text-amber-400'}">${r.daysLeft < 0 ? Math.abs(r.daysLeft) + 'd over' : r.daysLeft + 'd left'}</span></div>`;
-  if (key === 'letters') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.id)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.party || '')} ${esc(r.date || '')}</div></div><span class="shrink-0 text-[11px] font-bold text-amber-400">${num(r.days)}d</span></div>`;
-  if (key === 'procurement') return `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(r.id)}</div><div class="text-xs line-clamp-2">${t}</div><div class="text-[11px] txt-muted">${esc(r.status)}${r.requiredBy ? ' · needed ' + esc(r.requiredBy) : ''}</div></div><span class="shrink-0 text-[11px] font-bold ${/overdue/i.test(r.bucket) ? 'text-rose-400' : 'text-amber-400'}">${esc(r.bucket)}</span></div>`;
-  return `<div class="text-xs">${t}</div>`;
-}
+/* v7.77.7 round 5: the workspace lists moved to their tabs (Schedule, Eng/QA clock, Letters, Procurement, Expenses); My Day shows one count each. */
 const WS_GOTO = { tasks: 'followups', lookahead: 'schedule', notReady: 'schedule', withUs: 'engineering', clock: 'engineering', letters: 'records', procurement: 'procurement', pettyCash: 'expenses' };
-function workspaceBlock_() {
-  const w = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
-  loadWorkspace_();
-  if (!w) return `<div class="card p-4 text-xs txt-muted flex items-center gap-2"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 animate-spin"></i>Loading your My Day…</div>`;
-  const tabs = visibleTabs().map(t => t.id);
-  return `<div class="space-y-3">${(w.order || []).map(k => {
-    const s = w.sections[k];
-    if (!s) return '';
-    const go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]) ? `<button onclick="setTab('${WS_GOTO[k]}')" class="text-[11px] text-blue-400 font-semibold">Open</button>` : '';
-    if (k === 'pettyCash') {
-      const p = s.summary || {};
-      return `<div class="card p-4 flex items-center justify-between gap-2"><div><h2 class="font-bold text-sm">${esc(s.title)}</h2><p class="text-xs txt-muted">${num(p.bills)} bills · ${esc(p.totalRO)} RO${p.oldestBill ? ' · oldest ' + esc(p.oldestBill) : ''}</p></div>${go}</div>`;
-    }
-    return `<div class="card p-4 space-y-2">
-      <div class="flex items-center justify-between gap-2"><h2 class="font-bold text-sm">${esc(s.title)} <span class="txt-muted font-semibold">(${num(s.total)})</span></h2>${go}</div>
-      ${s.rows.length ? s.rows.map(r => `<div class="card-sub p-2.5">${wsRow_(k, r)}</div>`).join('') + (s.total > s.rows.length ? `<p class="text-[11px] txt-muted">${s.total - s.rows.length} more in the tab.</p>` : '') : `<p class="text-xs txt-muted">${esc(s.note || 'Nothing here now.')}</p>`}
-      ${s.rows.length && s.note && k === 'clock' ? `<p class="text-[10px] txt-muted">${esc(s.note)}</p>` : ''}
-    </div>`;
-  }).join('')}</div>`;
-}
-
 function viewSchedule() {
   const view = STATE.schedView || (ME && ME.role === 'Site' ? 'baseline' : 'progress');
   const toggle = `<div class="flex flex-wrap gap-1.5">${[['progress', 'Progress & forecast'], ['baseline', 'Baseline Rev.2']].map(([id, l]) => `<button onclick="STATE.schedView='${id}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${view === id ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${l}</button>`).join('')}</div>`;
@@ -1817,8 +1791,8 @@ function viewEngineering() {
     { id: 'qaqc', label: `QA/QC — IR / NCR / HSE (${qaqc.length})` },
     { id: 'conflicts', label: `Record Conflicts (${confs.filter(c=>c.Status!=='Settled').length} open)` },
     { id: 'audit', label: `Weekly Audit & Data Flags (${audits.length + checks.length})` },
-    { id: 'clock', label: `Submittal Clock (${(DB.submittalClock || []).filter(c => c.Clock === 'Overdue').length} overdue)` },
-    { id: 'tracker', label: `Deliverables (${(DB.deliverableTracker || []).filter(d => d.Court && d.Court !== 'Closed').length} open)` },
+    { id: 'clock', label: `Submittal Clock (${(DB.submittalClock || []).filter(c => c.Clock === 'Overdue' && !subClosed_(c.DeliverableID)).length} overdue)` },
+    { id: 'tracker', label: `Deliverables (${(DB.deliverableTracker || []).filter(d => d.Court && d.Court !== 'Closed' && !subClosed_(d.DeliverableID)).length} open)` },
     { id: 'matrix', label: `Submittal Matrix (${(DB.submittalMatrix || []).length})` },
     { id: 'pqd', label: `Packages (PQD)${pqdAtRisk_() ? ' · ' + pqdAtRisk_() + ' at risk' : ''}` },
     { id: 'mom', label: `Client MoM Check (${(DB.momRegister || []).filter(m => !momDone_(m)).length} to look at)` }
@@ -2182,14 +2156,134 @@ function chipRow_(items, cur, setter) {
 }
 function openLink_(url) { return url && /^https:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : ''; }
 
+/* ============================================================================
+   v7.77.7 round 5: submittal links, suggested matches and Make task from any list
+   (his words: "they are good but i think need to be in the correct place with action button",
+   "organization chart ... its approved from client so its closed, further is same thing please check with other items")
+============================================================================ */
+const SUB_CLOSED_ = 'Closed by later submission';
+function subLinks_() { const m = {}; (DB.submittalLinks || []).forEach(l => { m[l.id] = l; }); return m; }
+function subClosed_(id) { const l = subLinks_()[id]; return l && l.decision === SUB_CLOSED_ ? l : null; }
+const SUB_STOP_ = new Set('and the of for with to in a an all aht layout details detail section sections sheet sheets mm dia no method statement works sar'.split(' '));
+function subToks_(t) {
+  const x = String(t || '').toLowerCase().replace(/\(?\s*(?:alternate|alt)[\s-]*\d+\s*\)?/g, ' ');
+  return new Set((x.match(/[a-z0-9]+/g) || []).filter(w => !SUB_STOP_.has(w) && (w.length > 2 || (w.length === 2 && /\d/.test(w)))));
+}
+/* Another deliverable of the same family that says the same thing and is approved, or under review and sent after
+   this one came back. Shown for the CM to confirm, never applied by itself. */
+function subSuggest_(id) {
+  const T = DB.deliverableTracker || [];
+  const me = T.find(d => d.DeliverableID === id);
+  if (!me || subLinks_()[id]) return null;
+  const fam = String(me.Type || '').split('-')[0];
+  if (fam === 'TQ' || fam === 'PQ') return null;
+  const a = subToks_(me.Title);
+  if (!a.size) return null;
+  const nums = [...a].filter(w => /\d/.test(w));
+  const back = isoOf(me.ConsultantDate) || isoOf(me.LatestSubmitted) || '';
+  let best = null;
+  T.forEach(o => {
+    if (o === me || o.DeliverableID === id || String(o.Type || '').split('-')[0] !== fam) return;
+    const b = subToks_(o.Title);
+    if (!b.size || nums.some(w => !b.has(w))) return;
+    const [sm, lg] = a.size <= b.size ? [a, b] : [b, a];
+    let hit = 0; sm.forEach(w => { if (lg.has(w)) hit++; });
+    if (hit / sm.size < 0.8 || hit < Math.min(2, sm.size) || (sm.size === 1 && lg.size > 3)) return;
+    const approved = o.Court === 'Closed' && /approv/i.test(String(o.FinalStatus || o.Stage || ''));
+    const inReview = /With Consultant|With Client/.test(String(o.Court || '')) && (isoOf(o.LatestSubmitted) || '') >= back;
+    if (!approved && !inReview) return;
+    const score = (approved ? 2 : 1) + hit / sm.size;
+    if (!best || score > best.score) best = { o, score, approved };
+  });
+  return best;
+}
+async function linkSubmittal_(id, decision) {
+  const s = decision === 'closed' ? subSuggest_(id) : null;
+  const o = s ? s.o : {};
+  const evidence = s ? (o.LatestRef + ' ' + (o.FinalStatus || o.Stage || '') + (o.ConsultantDate ? ' on ' + o.ConsultantDate : '') + ', confirmed by the CM on the page') : '';
+  try {
+    const r = await apiPost('linkSubmittal', { id, decision, linkedId: o.DeliverableID || '', linkedRef: o.LatestRef || '', evidence });
+    DB.submittalLinks = r.submittalLinks || DB.submittalLinks; saveCache(); render();
+    toast(decision === 'closed' ? 'Closed. It leaves the open lists now; the tracker follows at the next sync.' : decision === 'notSame' ? 'Kept open. The match will not be suggested again.' : 'Undone');
+  } catch (e) { toast('Not saved: ' + e.message, true); }
+}
+function subActions_(id) {
+  if (!id) return '';
+  const s = subSuggest_(id), cm = isCM_();
+  if (!s) return '';
+  const o = s.o;
+  return `<div class="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2 space-y-1">
+    <div class="text-[11px]"><b>${s.approved ? 'Same item already approved' : 'Sent again under another number'}:</b> <span class="font-mono">${esc(o.LatestRef)}</span> · ${esc(o.FinalStatus || o.Stage)}${o.ConsultantDate ? ' ' + esc(o.ConsultantDate) : ''}</div>
+    <div class="text-[10px] txt-muted line-clamp-1">${esc(o.Title)}</div>
+    ${cm ? `<div class="flex flex-wrap gap-1.5"><button data-id="${esc(id)}" onclick="linkSubmittal_(this.dataset.id,'closed')" class="px-2 py-1 rounded-lg bg-emerald-600/20 text-emerald-400 text-[11px] font-bold">Yes, closed by it</button><button data-id="${esc(id)}" onclick="linkSubmittal_(this.dataset.id,'notSame')" class="px-2 py-1 rounded-lg card-sub text-[11px] font-semibold">Not the same</button></div>` : `<div class="text-[10px] txt-muted">The CM confirms this match.</div>`}
+  </div>`;
+}
+
+/* Make task from any list: the text, owner, due, priority, waits on; the source number goes in SourceRef. */
+const TASK_SRC_ = {};
+function openTaskFor_(ref) {
+  const r = String(ref || '').toUpperCase().trim();
+  if (!r) return null;
+  return (DB.items || []).find(i => isOpenItem(i) && (String(i.SourceRef || '').toUpperCase() === r || String(i.Item || '').toUpperCase().includes(r))) || null;
+}
+function taskBtn_(ref, text, group) {
+  const key = String(ref || text || '').slice(0, 80);
+  TASK_SRC_[key] = { ref: String(ref || ''), text: String(text || ''), group: group || '' };
+  const open = openTaskFor_(ref);
+  if (open) return `<button onclick="setTab('followups')" class="px-2 py-1 rounded-lg card-sub text-[11px] txt-muted">Task ${esc(open.ID)} open${open.Owner ? ' · ' + esc(open.Owner) : ''}</button>`;
+  return `<button data-k="${esc(key)}" onclick="event.stopPropagation();openMakeTask_(this.dataset.k)" class="px-2 py-1 rounded-lg bg-blue-600/15 text-blue-400 text-[11px] font-bold">Make task</button>`;
+}
+function openMakeTask_(k) {
+  const src = TASK_SRC_[k];
+  if (!src) return;
+  openModal('Make task', `
+    <div><label class="text-xs font-semibold">Task</label><textarea id="mtText" rows="3" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none">${esc(src.text.slice(0, 400))}</textarea></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Who owns it</label><input id="mtOwner" list="mtPeople" value="Mahmood" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      <div><label class="text-xs font-semibold">Due</label><input id="mtDue" type="date" value="${todayIso()}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Priority</label><select id="mtPrio" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"><option>Critical</option><option selected>High</option><option>Med</option><option>Low</option></select></div>
+      <div><label class="text-xs font-semibold">Waiting on (optional)</label><input id="mtWait" list="mtPeople" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <datalist id="mtPeople">${peopleList_().map(p => `<option value="${esc(p)}"></option>`).join('')}</datalist>
+    ${src.ref ? `<p class="text-[11px] txt-muted">Linked to <span class="font-mono">${esc(src.ref)}</span>. The task goes to Follow-ups.</p>` : '<p class="text-[11px] txt-muted">The task goes to Follow-ups.</p>'}
+    <button data-k="${esc(k)}" onclick="submitMakeTask_(this.dataset.k)" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save task</button>`);
+}
+function submitMakeTask_(k) {
+  const src = TASK_SRC_[k];
+  const text = document.getElementById('mtText').value.trim();
+  if (!src || !text) return toast('Enter the task first', true);
+  const ch = { Item: text, Owner: document.getElementById('mtOwner').value.trim() || 'Mahmood', Due: document.getElementById('mtDue').value,
+    Priority: document.getElementById('mtPrio').value, Status: 'Open' };
+  const w = document.getElementById('mtWait').value.trim();
+  if (w) ch.WaitingOn = w;
+  if (src.group) ch.Group = src.group;
+  if (src.ref) ch.SourceRef = src.ref.slice(0, 120);
+  closeModal();
+  queueOp('Items', 'NEW-' + newId().slice(0, 8), 'create', ch);
+  toast('Task saved for ' + ch.Owner);
+  render();
+}
+/* My Day counts open the list in its own tab with the right filter. */
+function goWs_(k) {
+  if (k === 'lookahead' || k === 'notReady') { STATE.schedView = 'baseline'; STATE.blWin = 'Next 4 weeks'; STATE.blReady = k === 'notReady' ? 'Not ready' : 'All'; STATE.blLimit = 60; setTab('schedule'); return; }
+  if (k === 'withUs' || k === 'clock') { STATE.engSubTab = 'clock'; STATE.clockCourt = k === 'withUs' ? 'With Us' : 'With Consultant'; setTab('engineering'); return; }
+  if (k === 'letters') { STATE.recSub = 'letters'; STATE.recReply = true; setTab('records'); return; }
+  if (k === 'pettyCash') { STATE.pcStatus = 'unpaid'; setTab('expenses'); return; }
+  if (k === 'procurement') { STATE.procBucket = 'Actionable'; setTab('procurement'); return; }
+  setTab(WS_GOTO[k] || 'myday');
+}
+
 function clockFilter_() {
   const court = STATE.clockCourt || 'All';
-  return (DB.submittalClock || []).filter(c => (court === 'All' || (c.Court || 'With Consultant') === court) && lsMatch_('eng-clock', c) && (!STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search)));
+  return (DB.submittalClock || []).filter(c => !subClosed_(c.DeliverableID) && (court === 'All' || (c.Court || 'With Consultant') === court) && lsMatch_('eng-clock', c) && (!STATE.search || JSON.stringify(c).toLowerCase().includes(STATE.search)));
 }
 function viewSubmittalClock_() {
-  const rowsAll = DB.submittalClock || [];
+  const rowsAll = (DB.submittalClock || []).filter(c => !subClosed_(c.DeliverableID));
   const court = STATE.clockCourt || 'All';
   const all = clockFilter_();
+  const nSug = rowsAll.filter(c => subSuggest_(c.DeliverableID)).length;
   const n = k => rowsAll.filter(c => (c.Court || 'With Consultant') === k).length;
   const over = k => rowsAll.filter(c => (c.Court || 'With Consultant') === k && c.Clock === 'Overdue').length;
   const basisC = (rowsAll.find(c => (c.Court || 'With Consultant') !== 'With Us') || {}).Basis || '';
@@ -2207,11 +2301,14 @@ function viewSubmittalClock_() {
         <span class="font-bold ${num(c.DaysLeft) < 0 ? 'text-rose-400' : num(c.DaysLeft) <= 3 ? 'text-amber-400' : ''}">${num(c.DaysLeft)}d left</span>
       </div>
       <div class="text-[11px] txt-muted">Consultant: ${esc(c.ConsultantStatus || c.Status || '—')}${c.ClientStatus ? ' · Client: ' + esc(c.ClientStatus) : ''}${c.LetterRefs ? ' · Letters: ' + esc(c.LetterRefs) : ''} ${openLink_(c.DriveLink)}</div>
+      ${subActions_(c.DeliverableID)}
+      <div class="flex flex-wrap gap-1.5">${taskBtn_(String(c.Ref || '').replace(/[\s_-]*(?:REV\.?\s*\d+|R\d+)\s*$/i, ''), ((c.Court === 'With Us' ? 'Resubmit ' : 'Chase the reply on ') + (c.Ref || '') + ' ' + (c.Title || '')).slice(0, 300), 'Submittals')}</div>
     </div>`;
   return `
     <div class="card p-4 space-y-3">
       <div>
         <h2 class="font-extrabold text-base">Submittal Clock: who holds each open item</h2>
+        ${nSug ? `<p class="text-[11px] text-emerald-400 font-semibold mt-1">${nSug} item${nSug > 1 ? 's look' : ' looks'} closed by a later submission. Check the green box on each.</p>` : ''}
         <p class="text-xs txt-muted">Latest revisions of MS, MAS, shop drawings, PQ, other submittals and TQs. Consultant and client status are kept apart; the client's word counts when given.</p>
         ${basisC ? `<p class="text-[11px] mt-1 ${/not verified/i.test(basisC) ? 'text-amber-400' : 'txt-muted'}">Review period: ${esc(basisC)}</p>` : ''}
         ${basisU ? `<p class="text-[11px] ${/not contract|internal/i.test(basisU) ? 'text-amber-400' : 'txt-muted'}">Resubmission: ${esc(basisU)}</p>` : ''}
@@ -2224,7 +2321,8 @@ function viewSubmittalClock_() {
 
 function delFilter_() {
   const court = STATE.delCourt || 'Open', type = STATE.delType || 'All';
-  return (DB.deliverableTracker || []).filter(d => (court === 'All' || (court === 'Open' ? d.Court !== 'Closed' : d.Court === court)) && (type === 'All' || d.Type === type) && lsMatch_('eng-tracker', d) && (!STATE.search || JSON.stringify(d).toLowerCase().includes(STATE.search)));
+  const ct = d => subClosed_(d.DeliverableID) ? 'Closed' : d.Court; // v7.77.7 round 5: CM-confirmed closures
+  return (DB.deliverableTracker || []).filter(d => (court === 'All' || (court === 'Open' ? ct(d) !== 'Closed' : ct(d) === court)) && (type === 'All' || d.Type === type) && lsMatch_('eng-tracker', d) && (!STATE.search || JSON.stringify(d).toLowerCase().includes(STATE.search)));
 }
 function viewDeliverables_() {
   const all = DB.deliverableTracker || [];
@@ -2540,6 +2638,7 @@ function viewRecords() {
           </div>
           <div class="line-clamp-2" title="${esc(l.Subject)}">${esc(l.Subject)}</div>
           <div class="text-[11px] txt-muted">${l.Reply ? 'Reply: ' + esc(l.Reply) + ' · ' : ''}${l.Expiry ? 'Expiry: ' + esc(l.Expiry) + ' · ' : ''}${esc(l.Remarks || '')} ${openLink_(l.Link)}</div>
+          ${waiting(l) && l.Ref ? `<div>${taskBtn_(l.Ref, ('Reply to ' + l.Ref + ' (' + (l.Party || l.Book || '') + '): ' + (l.Subject || '')).slice(0, 300), 'Letters')}</div>` : ''}
         </div>`).join('')}</div>` : `<div class="p-6 text-center text-xs txt-muted card-sub">No letters match, or the v7.3.1 sync has not run yet.</div>`}
       </div>`;
   } else if (sub === 'registers') {
@@ -4853,10 +4952,17 @@ function todayBrief_(L, R, mt) {
   const ws = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
   loadWorkspace_();
   const tabs = visibleTabs().map(t => t.id);
-  if (ws) (ws.order || []).filter(k => k !== 'tasks' && ws.sections[k] && num(ws.sections[k].total) > 0).forEach(k => {
-    const sct = ws.sections[k], go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]) ? WS_GOTO[k] : '';
+  // round 5: each count opens its list in its own tab, filtered; hold points and the 4-week lookahead are one line
+  const wsTotal = k => ws && ws.sections[k] ? num(ws.sections[k].total) : 0;
+  const wsLine = (k, label) => {
+    const go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]);
+    hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${label}</span>${go ? `<button onclick="goWs_('${k}')" class="text-[11px] text-blue-400 font-semibold shrink-0">Open →</button>` : ''}</div>`);
+  };
+  if (ws && (wsTotal('lookahead') || wsTotal('notReady'))) wsLine(wsTotal('notReady') ? 'notReady' : 'lookahead', 'Next 4 weeks (Rev.2): ' + wsTotal('lookahead') + ' activities' + (wsTotal('notReady') ? ', ' + wsTotal('notReady') + ' with hold points not ready.' : '.'));
+  if (ws) (ws.order || []).filter(k => !['tasks', 'lookahead', 'notReady'].includes(k) && wsTotal(k) > 0).forEach(k => {
+    const sct = ws.sections[k];
     const extra = k === 'pettyCash' && sct.summary ? ' (' + esc(sct.summary.totalRO) + ' RO)' : '';
-    hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${esc(sct.title)}: ${num(sct.total)}${extra}.</span>${go ? `<button onclick="setTab('${go}')" class="text-[11px] text-blue-400 font-semibold shrink-0">Open →</button>` : ''}</div>`);
+    wsLine(k, esc(sct.title) + ': ' + wsTotal(k) + extra + '.');
   });
   const brief = (DB.dailyBrief || []).filter(r => isoOf(r.Date) === today);
   const latest = (DB.dailyBrief || []).map(r => isoOf(r.Date)).filter(Boolean).sort().pop();
@@ -6296,24 +6402,6 @@ function chaseWaiting_() {
   return ((DB.control && DB.control.findings) || []).filter(f => f.Status === 'Waiting')
     .sort((a, b) => String(a.RespReopen || '9999').localeCompare(String(b.RespReopen || '9999')));
 }
-function chaseBlock_() {
-  const list = chaseList_(), today = serverToday(), wait = chaseWaiting_();
-  if (!list.length && !wait.length) return '';
-  return `<div class="card p-4 space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div><h2 class="font-bold text-sm">Chase list for the meeting</h2><p class="text-xs txt-muted">Open items by the person who owes them, most overdue first.</p></div>
-      ${exportBtns_('chase')}
-    </div>
-    ${wait.length ? `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">Waiting on other parties <span class="txt-muted">· ${wait.length} findings</span></summary>
-      <div class="mt-2 space-y-1">${wait.map(f => `<div class="text-xs leading-snug">• ${esc(f.Title)} <span class="txt-muted">· ${esc(f.Ref || '')}${f.RespReply ? ' · ' + esc(f.RespReply) : ''} · check again ${esc(fmtShort_(f.RespReopen))}</span></div>`).join('')}</div>
-    </details>` : ''}
-    <div class="space-y-1.5">${list.map(p => `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">${esc(p.name)} <span class="txt-muted">· ${p.items.length} open</span>${p.late ? ` <span class="text-rose-400">· ${p.late} late</span>` : ''}</summary>
-      <div class="mt-2 space-y-1">${p.items.map(i => { const d = dueOf_(i); return `<div class="text-xs leading-snug">• <button onclick="openItem_('${esc(i.ID)}')" class="font-mono font-bold text-blue-400 hover:underline">${esc(i.ID)}</button> ${esc(cleanIds_(i.Item))}${d ? ` <span class="txt-muted">· due ${esc(fmtShort_(d))}</span>` : ''}${d && d < today ? ` <span class="text-rose-400 font-semibold">${daysBetween(d, today)}d late</span>` : ''}</div>`; }).join('')}</div>
-    </details>`).join('')}</div>
-  </div>`;
-}
-
-/* Analytics: work and documents charts. */
 const wkStart_ = iso => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
 function workCharts_() {
   return `<div class="grid xl:grid-cols-2 gap-4">
