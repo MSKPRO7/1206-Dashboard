@@ -12,3 +12,8 @@
 5. **MailTagger & `Mail_Tag_Rules`:** Never overwrite `Mail_Tag_Rules` (deterministic rules `Quotations` and `Subcontractors` only; do not add `Action` or `Follow up`).
 6. **Strict CM Privacy:** `Inbox_Feed`, `Day_Log`, `Daily_Brief` (CM), `PrivateToCM = TRUE` rows, `CollaNote` items, and `System Monitor` are strictly CM-only. Never copy `Inbox_Feed` text onto non-private team items.
 7. **Version Parity:** Keep `APP_VERSION_` (`AuthV7.js`), `SETUP_VERSION_` (`Code.js`), `PAGE_VERSION` (`index.html`), and `VERSION` (`sw.js`) synced. Do not touch `.github/workflows/` deploy files. Do not add `mahmood.sami7@gmail.com`.
+## v7.77.7 round 5 (19 Dec 2026, version unchanged)
+- Eng/QA > Submittal Clock is the action place: green box when another deliverable of the same family is approved (or sent again) for the same item (subSuggest_: title words, numbers must match, alternate-N ignored); CM buttons "Yes, closed by it" / "Not the same" (linkSubmittal). Make task on every card (taskBtn_/openMakeTask_, SourceRef = number; shows "Task X open" instead when one exists).
+- Schedule > Baseline: new default window "Next 4 weeks" = lookahead and hold points in one list; Not ready cards show the note and Make task.
+- Letters: Make task on letters waiting a reply. My Day Highlights: one line for the 4-week lookahead + hold points; every Open goes to its tab with the filter set (goWs_).
+- Removed unused workspaceBlock_, wsRow_, chaseBlock_.
