@@ -1003,22 +1003,7 @@ function viewToday() {
 
       <!-- Right Stack: Inbox (CM only) + Manpower -->
       <div class="space-y-4">
-        ${can('VIEW_CM_PRIVATE_INBOX') ? `<div class="card p-4 space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h2 class="font-bold text-sm">WhatsApp & CollaNote Inbox</h2>
-            <span class="text-[11px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 font-bold">${inboxOpen.length} new</span>
-          </div>
-          ${inboxOpen.length ? inboxOpen.map(x => `
-            <div class="card-sub p-3 space-y-2">
-              ${inboxBody(x)}
-              <div class="flex gap-2">
-                <button onclick="promoteInboxItem('${esc(x.ID)}')" class="flex-1 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1">
-                  <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> Promote
-                </button>
-                <button onclick="dismissInboxItem('${esc(x.ID)}')" class="px-3 py-1.5 rounded-lg card-sub hover:border-rose-400 txt-muted text-xs font-semibold">Dismiss</button>
-              </div>
-            </div>`).join('') : '<div class="text-xs txt-muted p-3 card-sub">Inbox clear — all highlights triaged!</div>'}
-        </div>` : ''}
+        ${can('VIEW_CM_PRIVATE_INBOX') ? inboxPanel_() : ''}
 
         <div class="card p-4 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -2889,6 +2874,8 @@ function itemCard_(i, today, kids) {
         const ev = driveLink(i.EvidenceUrl);
         const mpt = isMeetingPt_(i), mst = mtgState_(i), rv = reviewOf_(i);
         const mstCls = mst === 'Reported closed' ? 'bg-emerald-500/15 text-emerald-400' : (mst === 'Carried' ? 'bg-amber-500/15 text-amber-400' : 'bg-blue-500/15 text-blue-400');
+        const fk = focusMap_()[String(i.ID)] || '';
+        const linked = isCmUser_() ? (DB.inbox || []).filter(x => String(x.LinkedItemID || '') === String(i.ID)) : [];
         return `<div class="card p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 ${done ? 'opacity-65' : ''}">
           <div class="flex-1 min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -2901,6 +2888,7 @@ function itemCard_(i, today, kids) {
               ${mpt && !done && rv ? `<span class="px-2 py-0.5 rounded-md ${rv < today && mst !== 'Reported closed' ? 'bg-rose-500/15 text-rose-400' : 'bg-slate-500/15 txt-muted'} font-semibold">Meeting ${esc(fmtShort_(rv))}</span>` : ''}
               ${mpt && i.SourceRef ? `<span class="txt-muted">· ${esc(i.SourceRef)}${i.MoMItem ? ' item ' + esc(i.MoMItem) : ''}</span>` : ''}
               ${i.WaitingOn ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 font-semibold">Waiting on ${esc(i.WaitingOn)}</span>` : ''}
+              ${fk === 'VIP' ? '<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">★ Focus</span>' : (fk === 'Team' ? '<span class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">With team</span>' : '')}
               ${i.ParentID ? `<button onclick="STATE.search='${esc(String(i.ParentID).toLowerCase())}';render()" class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">Part of ${esc(i.ParentID)}</button>` : ''}
               ${kids[i.ID] ? `<span class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">${kids[i.ID]} linked</span>` : ''}
               ${i.SnoozeUntil && isoOf(i.SnoozeUntil) > today ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">Snoozed → ${esc(isoOf(i.SnoozeUntil))}</span>` : ''}
@@ -2911,10 +2899,14 @@ function itemCard_(i, today, kids) {
             ${!done && i.NextStep ? `<div class="text-xs"><span class="font-semibold text-blue-400">Next:</span> ${esc(cleanIds_(i.NextStep))}</div>` : ''}
             ${!done && i.LastUpdate ? `<div class="text-xs txt-muted"><span class="font-semibold">Latest:</span> ${esc(cleanIds_(i.LastUpdate))}</div>` : ''}
             ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(cleanIds_(i.DoneNote))} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
+            ${linked.length ? `<details class="text-[11px]"><summary class="cursor-pointer txt-muted font-semibold">${linked.length} linked message${linked.length > 1 ? 's' : ''} (only you see these)</summary>
+              <div class="mt-1 space-y-1">${linked.slice(0, 10).map(m => `<div class="card-sub rounded-lg p-2"><span class="font-semibold">${esc(personName_(m.Party))}</span> <span class="txt-muted">${esc(String(m.Date || '').slice(0, 16))}</span><div class="txt-muted">${esc(cleanIds_(textNoLinks(m.Summary)).slice(0, 220))}</div></div>`).join('')}</div></details>` : ''}
             ${i.Evidence || ev ? `<div class="text-xs text-emerald-400">Proof: ${esc(cleanIds_(i.Evidence))} ${i.EvidenceDate ? `(${esc(i.EvidenceDate)})` : ''} ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" class="underline font-semibold">Photo</a>` : ''}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             <button onclick="openItemHistory('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="History"><i data-lucide="history" class="w-4 h-4"></i></button>
+            ${ME && !done ? `<button onclick="setFocus_('${esc(i.ID)}','${fk === 'VIP' ? '' : 'VIP'}')" class="btn-touch px-2.5 rounded-xl card-sub text-sm font-semibold ${fk === 'VIP' ? 'text-amber-400' : ''}" title="${fk === 'VIP' ? 'Remove from Focus' : 'Add to Focus'}">${fk === 'VIP' ? '★' : '☆'}</button>
+              <button onclick="setFocus_('${esc(i.ID)}','${fk === 'Team' ? '' : 'Team'}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold ${fk === 'Team' ? 'text-blue-400' : ''}" title="${fk === 'Team' ? 'Back to my lists' : 'Leave it with the team until done'}">${fk === 'Team' ? 'Mine again' : 'With team'}</button>` : ''}
             ${!canEdit() || done || !mpt ? '' : `
               <button onclick="openNextStep_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Next step"><i data-lucide="pencil" class="w-4 h-4"></i></button>
               ${mst !== 'Reported closed' ? `<button onclick="openReportClosed_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Report closed</button>` : ''}
@@ -4334,6 +4326,124 @@ const URL_RE = /https?:\/\/[^\s|<>"']+/g;
 function textNoLinks(t) {
   return String(t == null ? '' : t).replace(URL_RE, '').replace(/(\s*\|\s*)+$/, '').replace(/\|\s*\|/g, '|').replace(/\s{2,}/g, ' ').trim();
 }
+/* ---------- v7.77.7 (19 Dec): Inbox sorted by importance ----------
+   The hourly sync hides chat, gate pings, daily reports, older mails of a thread and our own
+   transmittals (Triage Hide), and rates the rest Important or Info with a topic and the open
+   follow-up it matches. Important shows first; rows on one topic fold into one card. Nothing is
+   deleted: Hidden shows what was hidden and why. Add to links a row to the matching follow-up
+   (the text stays CM-only); New point makes a follow-up as Promote did. */
+function inboxState_(x) {
+  const p = String(x.Promoted || '').toUpperCase();
+  if (p === 'TRUE' || p === 'DISMISSED' || p === 'LINKED') return 'closed';
+  return x.Triage === 'Hide' ? 'hidden' : (x.Triage === 'Important' ? 'important' : (x.Triage ? 'info' : 'new'));
+}
+function inboxSrc_(x) { const s = String(x.Source || x.ID); return /^MAIL|mail/i.test(s) ? 'mail' : (/^WA|whatsapp/i.test(s) ? 'wa' : 'note'); }
+const INB_RANK_ = { important: 0, new: 1, info: 2, hidden: 3 };
+function inboxGroups_(list) {
+  const out = [], byTopic = new Map();
+  list.forEach(x => {
+    const t = String(x.Topic || '').trim().toLowerCase();
+    if (t && x.Kind !== 'Logistics' && byTopic.has(t)) { byTopic.get(t).more.push(x); return; }
+    const g = { head: x, more: [] };
+    if (t) byTopic.set(t, g);
+    out.push(g);
+  });
+  return out;
+}
+function inboxCard_(g) {
+  const x = g.head, st = inboxState_(x);
+  const item = x.MatchItemID ? (DB.items || []).find(i => String(i.ID) === String(x.MatchItemID) && isOpenItem(i)) : null;
+  const id = esc(x.ID);
+  return `<div class="card-sub p-3 space-y-2 ${st === 'important' ? 'border-amber-500/40' : ''}">
+    ${inboxBody(x)}
+    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+      ${st === 'important' ? '<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-bold">Important</span>' : (st === 'new' ? '<span class="px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 font-bold">Not sorted yet</span>' : '')}
+      ${x.Kind ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(x.Kind)}</span>` : ''}
+      ${x.Topic ? `<span class="txt-muted">${esc(cleanIds_(x.Topic))}</span>` : ''}
+    </div>
+    ${x.TriageNote && st !== 'hidden' ? `<div class="text-xs text-amber-400">${esc(cleanIds_(x.TriageNote))}</div>` : ''}
+    ${item ? `<div class="text-xs"><span class="font-semibold text-blue-400">Matches ${esc(item.ID)}:</span> ${esc(cleanIds_(item.Item).slice(0, 110))}</div>` : ''}
+    ${g.more.length ? `<details class="text-[11px]"><summary class="cursor-pointer txt-muted font-semibold">${g.more.length} more on this topic</summary>
+      <div class="mt-1 space-y-1">${g.more.map(m => `<div class="card-sub rounded-lg p-2"><span class="font-semibold">${esc(personName_(m.Party))}</span> <span class="txt-muted">${esc(String(m.Date || '').slice(0, 16))}</span><div class="txt-muted">${esc(cleanIds_(textNoLinks(m.Summary)).slice(0, 200))}</div></div>`).join('')}</div></details>` : ''}
+    <div class="flex flex-wrap gap-1.5">
+      ${item ? `<button data-id="${id}" data-item="${esc(item.ID)}" onclick="linkInboxRow_(this.dataset.id,this.dataset.item)" class="flex-1 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 text-xs font-semibold">Add to ${esc(item.ID)}</button>` : ''}
+      <button data-id="${id}" onclick="promoteInboxItem(this.dataset.id)" class="flex-1 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1"><i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> New point</button>
+      <button data-id="${id}" onclick="linkInboxAsk_(this.dataset.id)" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">Link</button>
+      ${st === 'hidden'
+        ? `<button data-id="${id}" onclick="triageInboxRows_([this.dataset.id],'Info')" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">Keep</button>`
+        : `<button data-id="${id}" onclick="triageInboxRows_([this.dataset.id],'${st === 'important' ? 'Info' : 'Important'}')" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">${st === 'important' ? 'Not important' : 'Important'}</button>
+           <button data-id="${id}" onclick="triageInboxRows_([this.dataset.id],'Hide')" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">Hide</button>`}
+      <button data-id="${id}" onclick="dismissInboxItem(this.dataset.id)" class="px-2.5 py-1.5 rounded-lg card-sub hover:border-rose-400 txt-muted text-xs font-semibold">Dismiss</button>
+    </div>
+  </div>`;
+}
+function inboxPanel_() {
+  const rows = (DB.inbox || []).filter(x => inboxState_(x) !== 'closed');
+  const imp = rows.filter(x => inboxState_(x) === 'important');
+  const kept = rows.filter(x => inboxState_(x) !== 'hidden');
+  const hid = rows.filter(x => inboxState_(x) === 'hidden');
+  const view = STATE.inbView || (imp.length ? 'important' : 'kept');
+  const src = STATE.inbSrc || 'all';
+  const base = view === 'important' ? imp : (view === 'hidden' ? hid : kept);
+  const inSrc = x => src === 'all' || inboxSrc_(x) === src;
+  const list = base.filter(x => inSrc(x) && (!STATE.search || JSON.stringify(x).toLowerCase().includes(STATE.search)))
+    .sort((a, b) => (INB_RANK_[inboxState_(a)] - INB_RANK_[inboxState_(b)]) || String(b.Date || '').localeCompare(String(a.Date || '')));
+  const show = STATE.inbShow || 12;
+  const n = k => base.filter(x => inboxSrc_(x) === k).length;
+  let body = '';
+  if (view === 'hidden') {
+    const gate = {}, other = [];
+    list.forEach(x => {
+      if (x.Kind === 'Logistics') { const k = (cleanIds_(x.Topic) || 'Gate') + ' · ' + fmtShort_(isoOf(x.Date) || String(x.Date || '').slice(0, 10)); gate[k] = (gate[k] || 0) + 1; }
+      else other.push(x);
+    });
+    const why = {}; other.forEach(x => { const k = x.TriageNote || x.Kind || 'Hidden'; why[k] = (why[k] || 0) + 1; });
+    body = (Object.keys(gate).length ? `<div class="card-sub rounded-lg p-2.5 text-xs space-y-0.5"><div class="font-semibold">Gate and truck messages</div>${Object.keys(gate).map(k => `<div class="flex justify-between txt-muted"><span>${esc(k)}</span><span>${gate[k]}</span></div>`).join('')}</div>` : '')
+      + (Object.keys(why).length ? `<div class="text-[11px] txt-muted">${Object.keys(why).map(k => `${esc(cleanIds_(k))} (${why[k]})`).join(' · ')}</div>` : '')
+      + other.slice(0, show).map(x => inboxCard_({ head: x, more: [] })).join('');
+    if (other.length > show) body += `<button onclick="STATE.inbShow=${show + 12};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${other.length - show} left)</button>`;
+  } else {
+    const groups = inboxGroups_(list);
+    body = groups.slice(0, show).map(inboxCard_).join('')
+      + (groups.length > show ? `<button onclick="STATE.inbShow=${show + 12};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${groups.length - show} left)</button>` : '');
+  }
+  return `<div class="card p-4 space-y-2.5">
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="font-bold text-sm">Inbox: mail, WhatsApp and notes</h2>
+      <span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 font-bold">${imp.length} important</span>
+    </div>
+    ${chipRow_([['important', `Important (${imp.length})`], ['kept', `All kept (${kept.length})`], ['hidden', `Hidden (${hid.length})`]], view, 'STATE.inbShow=0;STATE.inbView')}
+    ${chipRow_([['all', 'All'], ['mail', `Mail (${n('mail')})`], ['wa', `WhatsApp (${n('wa')})`], ['note', `Notes (${n('note')})`]], src, 'STATE.inbShow=0;STATE.inbSrc')}
+    ${body || `<div class="text-xs txt-muted p-3 card-sub">${view === 'important' ? 'Nothing important waiting.' : 'Inbox clear.'}</div>`}
+  </div>`;
+}
+async function inboxPost_(action, payload, okMsg) {
+  try {
+    const res = await apiPost(action, payload);
+    if (Array.isArray(res.inbox)) DB.inbox = res.inbox;
+    saveCache(); render(); toast(okMsg);
+  } catch (e) { toast((/Unsupported action/i.test(e.message) ? 'This needs the server update. ' : 'Not saved: ') + e.message, true); }
+}
+function linkInboxRow_(id, itemId) {
+  const x = (DB.inbox || []).find(r => r.ID === id);
+  if (x) { x.Promoted = 'LINKED'; x.LinkedItemID = itemId; saveCache(); render(); }
+  inboxPost_('linkInbox', { id, itemId }, 'Added to ' + itemId);
+}
+function linkInboxAsk_(id) {
+  const x = (DB.inbox || []).find(r => r.ID === id);
+  const v = prompt('Add this message to which follow-up? (ID, for example A6)', (x && x.MatchItemID) || '');
+  if (v === null) return;
+  const itemId = String(v).trim().toUpperCase();
+  if (!(DB.items || []).some(i => String(i.ID).toUpperCase() === itemId)) { toast('No follow-up ' + itemId, true); return; }
+  const real = (DB.items || []).find(i => String(i.ID).toUpperCase() === itemId).ID;
+  linkInboxRow_(id, real);
+}
+function triageInboxRows_(ids, triage) {
+  (DB.inbox || []).forEach(r => { if (ids.includes(r.ID)) { r.Triage = triage; r.TriagedBy = 'CM'; } });
+  saveCache(); render();
+  inboxPost_('triageInbox', { ids, triage }, triage === 'Hide' ? 'Hidden' : (triage === 'Important' ? 'Marked important' : 'Kept'));
+}
+
 function inboxBody(x) {
   const clean = cleanIds_(textNoLinks(x.Summary));
   const parts = clean.split(/\s+\|\s+/);
@@ -4569,7 +4679,9 @@ function myDayLists_() {
   const match = i => !STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search);
   const snoozed = i => isoOf(i.SnoozeUntil) > today;
   const mineOf = i => isMine(i) || (cm && isToDo_(i));
-  const mine = all.filter(i => mineOf(i) && match(i));
+  // v7.77.7: items handed to the team leave my lists (they stay with their owners); VIP items lead
+  const fm = focusMap_(), withTeam = i => fm[String(i.ID)] === 'Team';
+  const mine = all.filter(i => mineOf(i) && match(i) && !withTeam(i));
   const open = mine.filter(i => isOpenItem(i) && !snoozed(i) && !waitingOf_(i));
   const overdue = open.filter(i => dueOf_(i) && dueOf_(i) < today).sort(byDue_);
   const dueToday = open.filter(i => dueOf_(i) === today || (!dueOf_(i) && /critical|high/i.test(i.Priority || ''))).sort(byDue_);
@@ -4578,7 +4690,7 @@ function myDayLists_() {
   const later = open.filter(i => !shown.has(i.ID)).sort(byDue_);
   const doneToday = mine.filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) === today);
   const me = firstName(ME && ME.name);
-  const follow = all.filter(i => isOpenItem(i) && !snoozed(i) && match(i) && (
+  const follow = all.filter(i => isOpenItem(i) && !snoozed(i) && match(i) && !withTeam(i) && (
     (mineOf(i) && waitingOf_(i)) ||
     (cm ? !mineOf(i) : (me && namesMe_(i.WaitingOn)))
   ));
@@ -4586,7 +4698,53 @@ function myDayLists_() {
   follow.forEach(i => { const p = String(mineOf(i) && i.WaitingOn ? i.WaitingOn : i.Owner || 'No owner').trim() || 'No owner'; (groups[p] = groups[p] || []).push(i); });
   const people = Object.keys(groups).map(p => ({ name: p, items: groups[p].sort(byDue_), late: groups[p].filter(i => dueOf_(i) && dueOf_(i) < today).length }))
     .sort((a, b) => b.late - a.late || b.items.length - a.items.length || a.name.localeCompare(b.name));
-  return { today, cm, overdue, dueToday, soon, later, doneToday, follow, people, open };
+  const byFocus = (a, b) => ((dueOf_(a) && dueOf_(a) < today ? 0 : 1) - (dueOf_(b) && dueOf_(b) < today ? 0 : 1)) || byDue_(a, b);
+  const vip = all.filter(i => fm[String(i.ID)] === 'VIP' && match(i) && (isOpenItem(i) || doneIso_(i) >= addDays(today, -3))).sort(byFocus);
+  const team = all.filter(i => withTeam(i) && match(i)).sort(byFocus);
+  return { today, cm, overdue, dueToday, soon, later, doneToday, follow, people, open, vip, team, fm };
+}
+/* ---------- v7.77.7 (19 Dec) My Day focus: each person's own VIP list and items handed to the team ---------- */
+function focusMap_() { const m = {}; (DB && DB.focus || []).forEach(f => { if (f && f.ItemID) m[String(f.ItemID)] = f.Kind; }); return m; }
+async function setFocus_(id, kind) {
+  const before = (DB.focus || []).slice();
+  DB.focus = (DB.focus || []).filter(f => String(f.ItemID) !== String(id));
+  if (kind) DB.focus.push({ ItemID: id, Kind: kind, AddedAt: '' });
+  saveCache(); render();
+  try {
+    const res = await apiPost('setFocus', { itemId: id, kind });
+    if (Array.isArray(res.focus)) DB.focus = res.focus;
+    saveCache(); render();
+    toast(kind === 'VIP' ? id + ' added to Focus' : (kind === 'Team' ? id + ' is with the team' : id + ' back in your lists'));
+  } catch (e) {
+    DB.focus = before; saveCache(); render();
+    toast((/Unsupported action/i.test(e.message) ? 'This needs the server update. ' : 'Not saved: ') + e.message, true);
+  }
+}
+/* Suggestions for the focus list: open items of mine that are overdue, high or critical, or meeting points
+   due by the next meeting. Not already in focus or with the team. */
+function focusSuggest_(L) {
+  const fm = L.fm, today = L.today;
+  const P = meetingPts_(), next = P.next || addDays(today, 7);
+  return L.open.filter(i => !fm[String(i.ID)] && (
+    (dueOf_(i) && dueOf_(i) < today) || /critical|high/i.test(i.Priority || '') || (isMeetingPt_(i) && reviewOf_(i) && reviewOf_(i) <= next)
+  )).sort((a, b) => (/critical/i.test(b.Priority || '') - /critical/i.test(a.Priority || '')) || byDue_(a, b)).slice(0, 5);
+}
+function focusPane_(L) {
+  const today = L.today;
+  const open = L.vip.filter(isOpenItem), done = L.vip.filter(i => !isOpenItem(i));
+  const sug = focusSuggest_(L);
+  const late = L.team.filter(i => isOpenItem(i) && dueOf_(i) && dueOf_(i) < today).length;
+  const teamDone = L.team.filter(i => !isOpenItem(i));
+  return `<div class="card p-3 text-[11px] txt-muted">Star (☆) any item to keep it here. "With team" moves it out of your lists; it stays with its owner until it is done.</div>
+    ${myDaySection_('Focus', open, 'Nothing starred yet. Star the few items you want to see first.', today, 'bg-amber-500/15 text-amber-400')}
+    ${sug.length ? `<div class="card p-3 space-y-2"><div class="text-xs font-bold">Suggested for focus</div>
+      ${sug.map(i => `<div class="flex items-center gap-2 text-xs"><span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span><span class="flex-1 min-w-0 truncate">${esc(cleanIds_(i.Item))}</span>
+        <button data-id="${esc(i.ID)}" onclick="setFocus_(this.dataset.id,'VIP')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold">☆ Add</button></div>`).join('')}</div>` : ''}
+    ${done.length ? myDaySection_('Focus done (last 3 days)', done, '', today, 'bg-emerald-500/15 text-emerald-400') : ''}
+    ${L.team.length ? `<details class="card p-3" ${STATE.teamOpen ? 'open' : ''} ontoggle="STATE.teamOpen=this.open"><summary class="cursor-pointer font-bold text-sm flex flex-wrap items-center gap-2">With the team (${L.team.length})
+        ${late ? `<span class="px-2 py-0.5 rounded-full text-[11px] bg-rose-500/15 text-rose-400">${late} past due</span>` : ''}
+        ${teamDone.length ? `<span class="px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-400">${teamDone.length} done</span>` : ''}</summary>
+      <div class="mt-3 space-y-2">${STATE.teamOpen ? L.team.map(i => itemCard_(i, today)).join('') : ''}</div></details>` : ''}`;
 }
 function watchCount_() {
   const cm = !ME || can('VIEW_CM_PRIVATE_INBOX');
@@ -4596,7 +4754,7 @@ function watchCount_() {
 function viewMyDay() {
   const L = myDayLists_(), today = L.today, cm = L.cm;
   const nCheck = watchCount_();
-  let pane = STATE.mdPane || 'tasks';
+  let pane = STATE.mdPane || (L.vip.some(isOpenItem) ? 'focus' : 'tasks');
   const head = `<div class="flex flex-wrap items-center justify-between gap-3">
       <div><h1 class="text-xl lg:text-2xl font-extrabold">My Day</h1>
         <p class="text-xs txt-muted">${esc(fmtDateLong(today))}${ME && ME.name ? ' · ' + esc(ME.name) : ''}${ME && ME.role ? ' · ' + esc(ME.role) : ''}</p></div>
@@ -4610,15 +4768,18 @@ function viewMyDay() {
   const chase = L.follow.filter(i => dueOf_(i) && dueOf_(i) <= today);
   const P = meetingPts_(), toMark = P.undecided.length + (cm ? P.toConfirm.length : 0);
   const tile = (label, n, cls, sub, go) => `<button onclick="${go === 'meetings' ? "setTab('meetings')" : `STATE.mdPane='${go}';render()`}" class="card p-3.5 text-left ${pane === go ? 'border-blue-600' : ''}"><div class="text-[11px] txt-muted font-semibold">${label}</div><div class="text-2xl font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${sub}</div></button>`;
-  const tiles = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+  const vipOpen = L.vip.filter(isOpenItem), vipLate = vipOpen.filter(i => dueOf_(i) && dueOf_(i) < today).length;
+  const tiles = `<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+      ${tile('Focus', vipOpen.length, 'text-amber-400', (vipLate ? vipLate + ' overdue · ' : '') + L.team.length + ' with team', 'focus')}
       ${tile('Do today', doToday.length, 'text-rose-400', L.overdue.length + ' overdue · ' + L.doneToday.length + ' done', 'tasks')}
       ${tile('Chase today', chase.length, 'text-purple-400', 'of ' + L.follow.length + ' follow ups', 'follow')}
       ${tile('Meeting points', P.review.length, 'text-blue-400', toMark ? toMark + ' to mark' : 'for ' + fmtShort_(P.next), 'meetings')}
       ${tile('To check', nCheck, 'text-sky-400', cm ? 'top 10 below' : 'checked findings', 'check')}
     </div>`;
-  const seg = chipRow_([['tasks', `My tasks (${L.open.length})`], ['follow', `Follow ups (${L.follow.length})`], ['check', `To check (${nCheck})`]], pane, 'STATE.mdPane');
+  const seg = chipRow_([['focus', `Focus (${vipOpen.length})`], ['tasks', `My tasks (${L.open.length})`], ['follow', `Follow ups (${L.follow.length})`], ['check', `To check (${nCheck})`]], pane, 'STATE.mdPane');
   let body = '';
-  if (pane === 'follow') body = followPane_(L, chase);
+  if (pane === 'focus') body = focusPane_(L);
+  else if (pane === 'follow') body = followPane_(L, chase);
   else if (pane === 'check') body = watchBlock_(10);
   else {
     body = `<div class="flex"><div class="ml-auto">${exportBtns_('mytasks')}</div></div>`
