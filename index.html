@@ -3018,7 +3018,7 @@ function viewMeetings() {
       ${m.Agenda ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold txt-muted uppercase text-[10px]">Agenda</div><div>${esc(m.Agenda)}</div></div>` : ''}
       ${m.Decisions ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold text-emerald-400 uppercase text-[10px]">Decisions</div><div>${esc(m.Decisions)}</div></div>` : ''}
       ${acts.length ? `<div class="space-y-1.5"><div class="font-bold txt-muted uppercase text-[10px]">Actions</div>${acts.map(a => actionRow(m, a)).join('')}</div>` : ''}
-      ${m === next ? meetingPointsBlock_('', true) : ''}
+      ${!isPast(m) ? meetingBrief_(m, all) : ''}
     </div>`;
   };
 
@@ -3026,25 +3026,134 @@ function viewMeetings() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Project Meetings & Actions</h1>
-        <p class="text-xs txt-muted">Before the meeting: the agenda and the latest updates. Tasks are closed in Follow-ups.</p>
+        <p class="text-xs txt-muted">Your calendar with invites, replies and changes, the site's inspections and tests, and a short brief for each meeting. Tasks live in Follow-ups.</p>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">${exportBtns_('chase')}
-      ${isCmUser_() ? `<button onclick="openAddMomPoint_()" class="px-3 py-2 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Add MoM point</button>` : ''}
       <button onclick="openQuickAdd('meeting')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
         <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
       </button></div>
     </div>
-    ${next ? '' : meetingPointsBlock_('', true)}
-    <div class="font-bold text-sm">Upcoming (${upcoming.length})</div>
-    ${next ? `<div>${card(next)}</div>` : ''}
+    ${meetingCalendar_()}
+    <div class="font-bold text-sm">Meetings: upcoming and the last 30 days</div>
     <div class="grid lg:grid-cols-2 gap-4">
-      ${upcoming.filter(m => m !== next).map(card).join('') || (next ? '' : '<div class="col-span-full card p-6 text-center text-xs txt-muted">No upcoming meetings.</div>')}
+      ${upcoming.concat(past.filter(m => dOf(m) >= addDays(today, -30))).map(card).join('') || '<div class="col-span-full card p-6 text-center text-xs txt-muted">No meetings.</div>'}
     </div>
-    <button onclick="STATE.mtgPast=!STATE.mtgPast;render()" class="flex items-center gap-1.5 font-bold text-sm">
-      <i data-lucide="${showPast ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4"></i> Past (${past.length})
+    ${past.some(m => dOf(m) < addDays(today, -30)) ? `<button onclick="STATE.mtgPast=!STATE.mtgPast;render()" class="flex items-center gap-1.5 font-bold text-sm">
+      <i data-lucide="${showPast ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4"></i> Older (${past.filter(m => dOf(m) < addDays(today, -30)).length})
     </button>
-    ${showPast ? `<div class="grid lg:grid-cols-2 gap-4">${past.map(card).join('')}</div>` : ''}
+    ${showPast ? `<div class="grid lg:grid-cols-2 gap-4">${past.filter(m => dOf(m) < addDays(today, -30)).map(card).join('')}</div>` : ''}` : ''}
   `;
+}
+
+/* ---------- v7.77.77 (his words: "show my calender, and calender confirmation and edits, and same for test and other
+   things IR, etc. and after the claender at topn ... inside show breief of the meetings, agenda, updates since last
+   meeting") ---------- */
+const CAL_SUBJ_RE_ = /^(invitation|updated invitation|new event|accepted|declined|tentatively accepted|tentative|canceled event|cancelled event|event canceled)\s*:\s*(.+?)\s*@\s*(?:[A-Za-z]{3},?\s+)?([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s*(\d{4})(?:[,\s]+(\d{1,2}(?::\d{2})?\s*[ap]m))?/i;
+function calTime_(t) {
+  const m = String(t || '').toLowerCase().match(/(\d{1,2})(?::(\d{2}))?\s*([ap]m)/);
+  if (!m) return '';
+  let h = +m[1] % 12; if (m[3] === 'pm') h += 12;
+  return String(h).padStart(2, '0') + ':' + (m[2] || '00');
+}
+/* calendar mails (invites, changes, replies, cancels) as events: { day, time, title, kind, who, id } */
+function calMails_() {
+  if (!isCmUser_()) return [];
+  const out = [];
+  (DB.inbox || []).forEach(x => {
+    const subj = String(x.Summary || '').split(' | ')[0].trim();
+    const m = subj.match(CAL_SUBJ_RE_);
+    if (!m) return;
+    const mo = MON3_[m[3].toLowerCase().slice(0, 3)];
+    if (!mo) return;
+    const day = `${m[5]}-${String(mo).padStart(2, '0')}-${String(+m[4]).padStart(2, '0')}`;
+    const w = m[1].toLowerCase();
+    const kind = /updated/.test(w) ? 'Changed' : /accept/.test(w) ? 'Accepted' : /tentative/.test(w) ? 'Maybe' : /declin/.test(w) ? 'Declined' : /cancel/.test(w) ? 'Cancelled' : 'Invite';
+    out.push({ day, time: calTime_(m[6]), title: cleanIds_(m[2]).replace(/\s*\.\.\.$/, ''), kind, who: personName_(x.Party), sent: String(x.Date || ''), id: x.ID });
+  });
+  return out.sort((a, b) => a.sent.localeCompare(b.sent));
+}
+const calKey_ = t => String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 3).slice(0, 4).join(' ');
+/* one list per day: meetings (Meetings tab and calendar invites merged by day + title), inspections, tests and visits */
+function calendarDays_(from, n) {
+  const days = [];
+  for (let k = 0; k < n; k++) days.push(addDays(from, k));
+  const ev = {}; days.forEach(d => { ev[d] = []; });
+  const near = (a, b) => { const x = calKey_(a).split(' '), y = calKey_(b).split(' '); return x.filter(w => w && y.includes(w)).length >= 2 || calKey_(a) === calKey_(b); };
+  (DB.meetings || []).forEach(m => {
+    const d = isoOf(m.Date);
+    if (!ev[d]) return;
+    ev[d].push({ type: 'meeting', time: String(m.Time || '').slice(0, 5), title: m.Title || 'Meeting', where: [m.Location, m.Parties].filter(Boolean).join(' · '), status: /cancel/i.test(String(m._status || m.Status || '')) ? 'Cancelled' : '', notes: [], id: m.ID });
+  });
+  calMails_().forEach(c => {
+    if (!ev[c.day]) return;
+    let e = ev[c.day].find(x => x.type === 'meeting' && near(x.title, c.title));
+    if (!e) { if (c.kind !== 'Invite' && c.kind !== 'Changed') return; e = { type: 'meeting', time: c.time, title: c.title, where: 'Calendar invite from ' + c.who, status: '', notes: [], id: c.id }; ev[c.day].push(e); }
+    if (c.kind === 'Invite') { if (!e.time && c.time) e.time = c.time; return; }
+    if (c.kind === 'Changed') { e.status = 'Changed'; if (c.time) e.time = c.time; e.notes.push('Changed by ' + c.who); return; }
+    if (c.kind === 'Cancelled') { e.status = 'Cancelled'; e.notes.push('Cancelled by ' + c.who); return; }
+    e.notes.push(c.kind + ': ' + c.who);
+  });
+  days.forEach(d => siteEvents_(d).filter(x => x.day === d).forEach(x => ev[d].push({ type: 'site', time: '', title: x.text, tag: x.tag, cls: x.cls, where: x.src, notes: [] })));
+  days.forEach(d => ev[d].sort((a, b) => (a.type === 'site') - (b.type === 'site') || String(a.time || '99').localeCompare(String(b.time || '99'))));
+  return days.map(d => ({ day: d, events: ev[d] }));
+}
+function meetingCalendar_() {
+  const today = serverToday();
+  const dow = new Date(today + 'T00:00:00Z').getUTCDay();          // week starts Saturday
+  const start = addDays(today, -((dow + 1) % 7) + 7 * (STATE.calWeek || 0));
+  const cols = calendarDays_(start, 7);
+  const chip = (txt, cls) => `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${cls}">${esc(txt)}</span>`;
+  const evHtml = e => e.type === 'site'
+    ? `<div class="rounded-lg p-1.5 text-[11px] leading-snug card-sub">${chip(e.tag, e.cls)} <span>${esc(e.title.slice(0, 70))}</span><div class="text-[10px] txt-muted truncate">${esc(e.where)}</div></div>`
+    : `<div class="rounded-lg p-1.5 text-[11px] leading-snug ${e.status === 'Cancelled' ? 'bg-rose-500/10 line-through opacity-70' : 'bg-blue-500/10'}">
+        <div class="flex flex-wrap items-center gap-1"><span class="font-bold text-blue-400">${esc(e.time || '')}</span>${e.status ? chip(e.status, e.status === 'Cancelled' ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400') : ''}</div>
+        <div class="font-semibold">${esc(String(e.title).slice(0, 70))}</div>
+        ${e.where ? `<div class="text-[10px] txt-muted truncate">${esc(e.where)}</div>` : ''}
+        ${e.notes.length ? `<div class="text-[10px] ${e.notes.some(n => /^Declined/.test(n)) ? 'text-rose-400' : 'text-emerald-400'}">${esc(e.notes.slice(-3).join(' · '))}</div>` : ''}
+      </div>`;
+  const end = addDays(start, 6);
+  return `<div class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="font-bold text-sm">Calendar · ${esc(fmtShort_(start))} to ${esc(fmtShort_(end))}</h2>
+      <div class="flex items-center gap-1">
+        <button onclick="STATE.calWeek=(STATE.calWeek||0)-1;render()" class="btn-touch px-2 rounded-lg card-sub" title="Week before"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+        ${STATE.calWeek ? `<button onclick="STATE.calWeek=0;render()" class="btn-touch px-2.5 rounded-lg bg-blue-600 text-white text-[11px] font-semibold">This week</button>` : ''}
+        <button onclick="STATE.calWeek=(STATE.calWeek||0)+1;render()" class="btn-touch px-2 rounded-lg card-sub" title="Next week"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2">
+      ${cols.map(c => `<div class="rounded-xl border bdr p-2 space-y-1.5 min-h-[90px] ${c.day === today ? 'ring-2 ring-blue-500' : ''} ${new Date(c.day + 'T00:00:00Z').getUTCDay() === 5 ? 'opacity-60' : ''}">
+        <div class="text-[11px] font-bold ${c.day === today ? 'text-blue-400' : 'txt-muted'}">${esc(fmtDateLong(c.day).replace(/, \d{4}$/, '').replace(/ \d{4}$/, ''))}</div>
+        ${c.events.map(evHtml).join('') || '<div class="text-[10px] txt-muted">Nothing</div>'}
+      </div>`).join('')}
+    </div>
+    <div class="text-[10px] txt-muted">From the Meetings list, calendar invites and replies in your mail, the IR register, and mail or WhatsApp that name the day.</div>
+  </div>`;
+}
+/* a short read-only brief inside an upcoming meeting's card: what changed since the last meeting of the same kind */
+function meetingBrief_(m, all) {
+  const d = isoOf(m.Date), title = String(m.Title || ''), weekly = /weekly|progress/i.test(title);
+  const key = calKey_(title).split(' ').filter(w => !/^(meeting|weekly|progress|coordination|with|site)$/.test(w));
+  const prev = (all || []).filter(x => isoOf(x.Date) < d && x !== m && (weekly ? /weekly|progress/i.test(String(x.Title || '')) : key.some(w => String(x.Title || '').toLowerCase().includes(w))))
+    .map(x => isoOf(x.Date)).sort().pop() || addDays(d, -7);
+  const rel = i => weekly ? (isMeetingPt_(i) || isStanding_(i)) : key.some(w => String(i.Item || '').toLowerCase().includes(w) || String(i.Owner || '').toLowerCase().includes(w));
+  const open = teamSafe_(DB.items || []).filter(i => isOpenItem(i) && rel(i));
+  const ups = [];
+  open.forEach(i => pointUpdates_(i).filter(u => u.date && u.date > prev).forEach(u => ups.push({ id: i.ID, u })));
+  const closed = teamSafe_(DB.items || []).filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) > prev && rel(i));
+  ups.sort((a, b) => String(b.u.date).localeCompare(String(a.u.date)));
+  const quiet = open.filter(i => !pointUpdates_(i).some(u => u.date && u.date > prev)).length;
+  return `<div class="card-sub rounded-xl p-3 space-y-1.5 text-xs">
+    <div class="font-bold txt-muted uppercase text-[10px]">Brief since ${esc(fmtShort_(prev))}</div>
+    <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+      <span class="px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400">${open.length} open</span>
+      <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">${closed.length} closed since</span>
+      <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">${quiet} with no news</span>
+    </div>
+    ${ups.length ? ups.slice(0, 6).map(x => `<div class="leading-snug"><span class="font-mono font-bold text-blue-400">${esc(x.id)}</span> <span class="font-semibold ${x.u.cls}">${esc(x.u.label)} ${esc(fmtShort_(x.u.date))}:</span> ${esc(String(x.u.text).slice(0, 140))}</div>`).join('') + (ups.length > 6 ? `<div class="text-[11px] txt-muted">and ${ups.length - 6} more updates on these tasks in Follow-ups</div>` : '')
+      : '<div class="txt-muted">No updates on its points since the last meeting.</div>'}
+    ${closed.length ? `<div class="text-[11px] text-emerald-400">Closed: ${closed.slice(0, 8).map(i => esc(i.ID)).join(', ')}</div>` : ''}
+  </div>`;
 }
 
 /* v7.77.7 (19 Dec, his words: "like the version that you write in mom, like the agenda and latest
