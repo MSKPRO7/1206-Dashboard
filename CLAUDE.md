@@ -24,3 +24,6 @@
 - Standing meeting rows (Type Meeting) are out of every Follow-ups filter and the nav badge; they live in Meetings.
 - sheetParts_ splits "DWG No. - ... - status" lines into one chip per drawing group (Quay wall 102-119).
 - One card layout: Procurement table, QA/QC, conflicts, audit and checks tables are cards; Make task (taskBtn_, owner param) replaces "+ Follow-up" / "+ Chase". Titles: Schedule, Procurement, Engineering, QA & Audit.
+
+## v7.77.7 XER update (19 Dec 2026)
+- Schedule > Baseline shows blUpdateStrip_(baselineMeta.update): programme update file, data date, actual vs planned progress (Rev.2 WT% weights), variance, forecast finish vs Rev.2 finish. Data from Script Property BASELINE_UPDATE_META (server XerUpdateV7777.js).
