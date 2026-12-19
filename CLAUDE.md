@@ -1,7 +1,7 @@
 # Project 1206 — Muttrah Square Dashboard (MAINTENANCE MODE)
 
 
-**Status:** v7.10.0 (17 Dec 2026): version bump to match the backend's meeting operations (GoogleScript v7.10.0). v7.77.7 same version, 19 Dec 2026: Inbox panel sorted by importance (Important / All kept / Hidden, folded by topic, Add to <item>, Link, Hide, Keep) and My Day Focus (star = VIP, With team) using the backend's `linkInbox`, `triageInbox`, `setFocus`. Otherwise maintenance mode: no refactors or new features unless Mahmood asks; fix reported bugs with minimal diffs.
+**Status:** v7.10.0 (17 Dec 2026): version bump to match the backend's meeting operations (GoogleScript v7.10.0). v7.77.7 same version, 19 Dec 2026: Inbox panel sorted by importance (Important / All kept / Hidden, folded by topic, Add to <item>, Link, Hide, Keep) and My Day Focus (star = VIP, With team) using the backend's `linkInbox`, `triageInbox`, `setFocus`. Round 2 (19 Dec, same version): My Day = live Daily Brief (meetings today, finish today, important, highlights with today's 07:00 red flags), then Focus, My tasks and To review; To review merges inbox rows and findings to check (one card per message, Make task with owner, due, priority and waiting on); follow-ups with others stay only in the Follow-ups tab; the Today tab links to To review. Otherwise maintenance mode: no refactors or new features unless Mahmood asks; fix reported bugs with minimal diffs.
 
 
 ## Non-Negotiable Rules
