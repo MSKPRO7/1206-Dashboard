@@ -194,7 +194,7 @@
 
 <!-- MODAL SHELL -->
 <div id="modalRoot" class="no-print fixed inset-0 bg-black/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
-  <div class="card w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+  <div id="modalCard" class="card w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
     <div class="p-4 border-b bdr flex items-center justify-between">
       <h3 id="modalTitle" class="font-bold text-base"></h3>
       <button onclick="closeModal()" class="p-1.5 rounded-lg card-sub"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -2995,7 +2995,7 @@ function viewMeetings() {
     return `<div class="card-sub px-3 py-2 text-xs space-y-1">
       <div class="flex items-start justify-between gap-2">
         <span class="flex items-start gap-1.5 min-w-0">${chip}<span class="min-w-0">${esc(a.text)}</span></span>
-        ${ids.length ? `<span class="shrink-0 text-[11px]">${links}</span>` : `<button onclick="convertMeetingAction('${esc(m.ID)}', ${JSON.stringify(a.text).replace(/"/g, '&quot;')})" class="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 font-semibold hover:bg-blue-600/30">+ Follow-up</button>`}
+        ${ids.length ? `<span class="shrink-0 text-[11px]">${links}</span>` : ''}
       </div>
       ${a.evidence ? `<div class="text-[11px] txt-muted">${esc(String(a.evidence).replace(/,?\s*MAIL-[0-9a-f]{6,}/gi, '').replace(/\(\s*\)/g, '').trim())}${a.evidenceDate ? ' · ' + esc(fmtDateLong(a.evidenceDate)) : ''}</div>` : ''}
     </div>`;
@@ -3018,7 +3018,6 @@ function viewMeetings() {
           <div class="text-xs txt-muted mt-0.5">${[m.Location, m.Parties].filter(Boolean).map(esc).join(' · ')}</div>
           ${people ? `<div class="text-[11px] txt-muted mt-0.5"><i data-lucide="users" class="w-3 h-3 inline"></i> ${people}</div>` : ''}
         </div>
-        ${dOf(m) && dOf(m) < today ? '' : `<button onclick="toggleMeetingDone('${esc(m.ID)}','${st === 'Completed' ? 'Upcoming' : 'Completed'}')" class="shrink-0 px-2.5 py-1.5 rounded-xl card-sub text-[11px] font-semibold">${st === 'Completed' ? 'Reopen' : 'Complete'}</button>`}
       </div>
       ${m.Agenda ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold txt-muted uppercase text-[10px]">Agenda</div><div>${esc(m.Agenda)}</div></div>` : ''}
       ${m.Decisions ? `<div class="card-sub p-3 text-xs space-y-1"><div class="font-bold text-emerald-400 uppercase text-[10px]">Decisions</div><div>${esc(m.Decisions)}</div></div>` : ''}
@@ -3030,7 +3029,7 @@ function viewMeetings() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Project Meetings & Actions</h1>
-        <p class="text-xs txt-muted">Agendas, decisions and actions, each linked to its Follow-up</p>
+        <p class="text-xs txt-muted">Before the meeting: the agenda and the latest updates. Tasks are closed in Follow-ups.</p>
       </div>
       <button onclick="openQuickAdd('meeting')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
         <i data-lucide="plus" class="w-4 h-4"></i> Schedule Meeting
@@ -3083,42 +3082,47 @@ function latestOf_(i) {
   if (String(i.NextStep || '').trim()) return { label: 'Next step', text: cleanIds_(i.NextStep), date: d };
   return null;
 }
-function momPointRow_(i, P, conf, und) {
-  const today = P.today, st = mtgState_(i), rv = reviewOf_(i), lt = latestOf_(i), cm = isCmUser_();
-  const badge = conf.has(i.ID) ? ['Confirm in the minutes', 'bg-emerald-500/15 text-emerald-400']
-    : und.has(i.ID) ? ['Not marked after the meeting', 'bg-rose-500/15 text-rose-400']
-    : st === 'Reported closed' ? ['Reported closed', 'bg-emerald-500/15 text-emerald-400']
-    : st === 'Carried' ? ['Carried', 'bg-amber-500/15 text-amber-400'] : ['Open', 'bg-blue-500/15 text-blue-400'];
-  const b = (label, fn, cls) => `<button onclick="${fn}" class="btn-touch px-2.5 rounded-xl text-[11px] font-semibold ${cls || 'card-sub'}">${label}</button>`;
-  const id = esc(i.ID);
-  return `<div class="py-2.5 border-b bdr last:border-0 flex flex-col sm:flex-row sm:items-start gap-2">
-    <div class="flex-1 min-w-0 space-y-1">
-      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <button onclick="openItemHistory('${id}')" class="font-mono font-bold text-blue-400 hover:underline">${id}</button>
-        <span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner || 'No owner')}</span>
-        <span class="px-1.5 py-0.5 rounded-md font-semibold ${badge[1]}">${badge[0]}</span>
-        ${rv && rv !== P.next ? `<span class="${rv < today ? 'text-rose-400' : 'txt-muted'}">meeting ${esc(fmtShort_(rv))}</span>` : ''}
-        ${i.WaitingOn ? `<span class="text-purple-400">waiting on ${esc(i.WaitingOn)}</span>` : ''}
-      </div>
-      <div class="text-sm leading-snug">${esc(cleanIds_(i.Item))}</div>
-      ${lt ? `<div class="text-xs leading-snug"><span class="font-semibold ${lt.label === 'Proof' ? 'text-emerald-400' : 'text-amber-400'}">${lt.label}${lt.date ? ' (' + esc(fmtShort_(lt.date)) + ')' : ''}:</span> ${esc(lt.text)}</div>`
-        : `<div class="text-[11px] txt-muted">No update yet${isoOf(i.Updated) ? ' (last change ' + esc(fmtShort_(isoOf(i.Updated))) + ')' : ''}.</div>`}
+function momPointRow_(i, P) {
+  // v7.77.77 (his words: "just keep the meeting agenda and latest updates ... it should not be again a place to
+  // mark task completed"): read only. Tapping the ID opens the point's card, where it can be closed.
+  const today = P.today, rv = reviewOf_(i), id = esc(i.ID);
+  const ups = pointUpdates_(i);
+  return `<div class="py-2.5 border-b bdr last:border-0 space-y-1">
+    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <button onclick="openItemCard_('${id}')" class="font-mono font-bold text-blue-400 hover:underline">${id}</button>
+      <span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner || 'No owner')}</span>
+      ${mtgState_(i) === 'Reported closed' ? '<span class="px-1.5 py-0.5 rounded-md font-semibold bg-emerald-500/15 text-emerald-400">Reported closed</span>' : ''}
+      ${i.WaitingOn ? `<span class="text-purple-400">waiting on ${esc(i.WaitingOn)}</span>` : ''}
+      ${rv && rv < today ? `<span class="txt-muted">raised ${esc(fmtShort_(rv))}</span>` : ''}
     </div>
-    ${canEdit() ? `<div class="flex flex-wrap gap-1.5 shrink-0">
-      ${b('Update', `openMomUpdate_('${id}')`)}
-      ${st !== 'Reported closed' ? b('Report closed', `openReportClosed_('${id}')`, 'bg-emerald-600 hover:bg-emerald-500 text-white') : ''}
-      ${cm ? b('Close', `openCloseMtg_('${id}')`) + b('Carry', `carryMtg_('${id}')`) : ''}
-    </div>` : ''}
+    <div class="text-sm leading-snug">${esc(cleanIds_(i.Item))}</div>
+    ${ups.length ? `<div class="pl-3 border-l-2 border-amber-400/40 space-y-0.5">${ups.slice(0, 4).map(u => `<div class="text-xs leading-snug"><span class="font-semibold ${u.cls}">${esc(u.label)}${u.date ? ' ' + esc(fmtShort_(u.date)) : ''}:</span> ${esc(u.text)}</div>`).join('')}</div>`
+      : `<div class="text-[11px] txt-muted">No update yet${isoOf(i.Updated) ? ' (last change ' + esc(fmtShort_(isoOf(i.Updated))) + ')' : ''}.</div>`}
   </div>`;
+}
+/* the latest word on a point from every source, newest first: the task's own update, its proof and next step,
+   and mail or WhatsApp matched to it (CM only) */
+function pointUpdates_(i) {
+  const out = [], d0 = isoOf(i.UpdatedAt) || isoOf(i.Updated);
+  if (String(i.LastUpdate || '').trim()) out.push({ label: 'Update', text: cleanIds_(i.LastUpdate), date: d0, cls: 'text-amber-400' });
+  if (String(i.Evidence || '').trim()) out.push({ label: 'Proof', text: cleanIds_(i.Evidence), date: isoOf(i.EvidenceDate) || d0, cls: 'text-emerald-400' });
+  if (isCmUser_()) (DB.inbox || []).filter(x => [x.MatchItemID, x.LinkedItemID].map(v => String(v || '').trim()).includes(String(i.ID)) && inboxState_(x) !== 'hidden')
+    .sort((a, b) => String(b.Date).localeCompare(String(a.Date))).slice(0, 3)
+    .forEach(x => out.push({ label: (inboxSrc_(x) === 'wa' ? 'WhatsApp' : 'Mail') + ' · ' + personName_(x.Party), text: cleanIds_(x.TriageNote || x.Topic || String(x.Summary || '').split(' | ')[0]).slice(0, 200), date: isoOf(x.Date), cls: 'text-sky-400' }));
+  if (String(i.NextStep || '').trim()) out.push({ label: 'Next step', text: cleanIds_(i.NextStep), date: '', cls: 'text-blue-400' });
+  return out.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+function openItemCard_(id) {
+  const i = (DB.items || []).find(x => String(x.ID) === String(id));
+  if (!i) return;
+  openModal(String(id), itemCard_(i, serverToday()), true);
 }
 function meetingPointsBlock_(lastMomHtml) {
   const P = meetingPts_(), today = P.today, cm = isCmUser_();
   const lq = String((STATE.ls && STATE.ls.mtg) || '').trim();
   const conf = new Set(P.toConfirm.map(i => i.ID)), und = new Set(P.undecided.map(i => i.ID));
-  const f = STATE.momF || 'all', who = STATE.momOwner || '';
-  const keep = i => (f === 'all' || (f === 'confirm' && conf.has(i.ID)) || (f === 'unmarked' && und.has(i.ID)) || (f === 'reported' && mtgState_(i) === 'Reported closed'))
-    && (!who || String(i.Owner || '').trim() === who)
-    && (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search)) && lsMatch_('mtg', i);
+  const f = 'all', who = '';
+  const keep = i => (!STATE.search || JSON.stringify(i).toLowerCase().includes(STATE.search)) && lsMatch_('mtg', i);
   const pts = P.all.filter(keep);
   const owners = [...new Set(P.all.map(i => String(i.Owner || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   // standing agenda items give the sections their line (one per section, not listed again as points)
@@ -3138,7 +3142,7 @@ function meetingPointsBlock_(lastMomHtml) {
     return `<div class="card-sub rounded-xl p-3">
       <div class="flex items-baseline gap-2"><span class="font-mono font-bold text-blue-400 text-xs">${no === 'other' ? '' : esc(no)}</span><span class="font-bold text-sm">${esc(titleOf(no))}</span><span class="text-[11px] txt-muted">${list.length} point${list.length === 1 ? '' : 's'}</span></div>
       ${agenda ? `<div class="mt-1 space-y-1">${agenda}</div>` : ''}
-      ${list.length ? `<div class="mt-1">${list.map(i => momPointRow_(i, P, conf, und)).join('')}</div>` : ''}
+      ${list.length ? `<div class="mt-1">${list.map(i => momPointRow_(i, P)).join('')}</div>` : ''}
     </div>`;
   }).join('');
   const nReported = P.all.filter(i => mtgState_(i) === 'Reported closed').length;
@@ -3146,7 +3150,7 @@ function meetingPointsBlock_(lastMomHtml) {
   return `<div class="card p-4 space-y-3 border border-blue-500/30">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h2 class="font-bold text-sm">Meeting points (${P.all.length} open)</h2>
+        <h2 class="font-bold text-sm">Meeting agenda (${P.all.length} open points)</h2>
         <div class="text-[11px] txt-muted flex flex-wrap items-center gap-1.5">Next meeting ${esc(fmtDateLong(P.next))}${P.last ? ' · last ' + esc(fmtShort_(P.last)) + (P.lastMom ? ' (' + esc(P.lastMom) + ')' : ', minutes not in yet') : ''} ${lastMomHtml || ''}</div>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
@@ -3154,14 +3158,8 @@ function meetingPointsBlock_(lastMomHtml) {
         ${cm ? `<button onclick="openAddMomPoint_()" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-4 h-4"></i> Add MoM point</button>` : ''}
       </div>
     </div>
-    <div class="text-[11px] txt-muted">Each point once, by MoM section, with its latest update under it. Report closed with proof; it closes when the next minutes record it.${cm ? ' After each meeting, Close or Carry every point.' : ''}</div>
-    <div class="flex flex-wrap items-center gap-2">
-      ${chipRow_([['all', `All (${P.all.length})`], ['confirm', `Confirm in the minutes (${P.toConfirm.length})`], ['unmarked', `Not marked (${P.undecided.length})`], ['reported', `Reported closed (${nReported})`]], f, 'STATE.momF')}
-      <select onchange="STATE.momOwner=this.value;render()" class="px-2.5 py-1.5 rounded-xl card-sub text-xs font-semibold"><option value="">All owners</option>${owners.map(o => `<option ${o === who ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
-      ${P.all.length ? listSearch_('mtg', 'Search ID, point, owner, MoM') : ''}
-      ${lq || who || f !== 'all' ? shownCount_(pts.length, P.all.length, 'points') : ''}
-    </div>
-    ${cm && canEdit() && P.undecided.length > 1 && (f === 'all' || f === 'unmarked') ? `<button onclick="carryAll_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Carry all ${P.undecided.length} not marked to ${esc(fmtShort_(P.next))}</button>` : ''}
+    <div class="text-[11px] txt-muted">Each MoM point once, by section, with the latest updates from its task, mail and WhatsApp. Read only: tap a point's ID to open its card.</div>
+    ${P.all.length ? `<div class="flex flex-wrap items-center gap-2">${listSearch_('mtg', 'Search ID, point, owner, MoM')}${lq ? shownCount_(pts.length, P.all.length, 'points') : ''}</div>` : ''}
     <div data-keep-scroll="mtg" class="space-y-2.5 pr-1">
       ${secHtml || '<div class="text-xs txt-muted">No meeting points match.</div>'}
     </div>
@@ -4231,7 +4229,9 @@ async function toggleMeetingDone(id, status) {
 /* ============================================================================
    MODALS: SETUP, QUICK ADD & EDIT ACTIVITY
 ============================================================================ */
-function openModal(title, html) {
+function openModal(title, html, wide) {
+  const mc = document.getElementById('modalCard'); // v7.77.77: lists of items open in a wide window so each row keeps one line of tags
+  if (mc) { mc.classList.toggle('max-w-lg', !wide); mc.classList.toggle('max-w-5xl', !!wide); }
   document.getElementById('modalTitle').textContent = title;
   document.getElementById('modalBody').innerHTML = html;
   const r = document.getElementById('modalRoot');
@@ -4863,10 +4863,6 @@ function todayBrief_(L, R, mt) {
   // must finish today
   const fin = L.overdue.concat(L.dueToday);
   // important messages and findings
-  const imp = R.filter(c => c.rank === 0);
-  const impHtml = imp.length ? imp.slice(0, 4).map(c => line('', reviewTitle_(c).slice(0, 130))).join('')
-    + (imp.length > 4 ? `<div class="text-[11px] txt-muted">and ${imp.length - 4} more in To review</div>` : '')
-    : `<div class="text-xs txt-muted">${R.length ? 'Nothing marked important. ' + R.length + ' to review.' : 'Nothing waiting.'}</div>`;
   // v7.77.77 (his words: "hilights are not a proper way to read and not visual"): Highlights as tiles and staff cards
   const ws = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
   loadWorkspace_();
@@ -4881,11 +4877,12 @@ function todayBrief_(L, R, mt) {
       ${tileH('blocked', 'Blocked', H.blocked.length, 'text-rose-400', 'waiting and past due')}
     </div>`;
   const chipH = (key, n, label, cls) => n ? `<button onclick="openHl_('${key}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold ${cls}">${n} ${label}</button>` : '';
-  const staffHtml = H.staff.length ? `<div class="space-y-1.5"><div class="text-[10px] font-bold uppercase tracking-wide txt-muted">Staff</div>
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">${H.staff.slice(0, 12).map((p, k) => `<div class="card-sub rounded-xl p-2.5 space-y-1.5">
-        <button onclick="openHl_('st${k}o')" class="w-full flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold truncate">${esc(p.name)}</span><span class="text-[11px] txt-muted shrink-0">${p.open.length} open</span></button>
-        <div class="flex flex-wrap gap-1">${chipH('st' + k + 's', p.silent.length, 'silent', 'bg-amber-500/15 text-amber-400')}${chipH('st' + k + 'l', p.late.length, 'late', 'bg-rose-500/15 text-rose-400')}${chipH('st' + k + 'c', p.confirm.length, 'to confirm', 'bg-sky-500/15 text-sky-400')}${!p.silent.length && !p.late.length && !p.confirm.length ? '<span class="text-[10px] text-emerald-400 font-semibold">all updated</span>' : ''}</div>
+  const cardsHtml = (title, list, pre) => list.length ? `<div class="space-y-1.5"><div class="text-[10px] font-bold uppercase tracking-wide txt-muted">${title}</div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">${list.slice(0, 16).map((p, k) => `<div class="card-sub rounded-xl p-2.5 space-y-1.5">
+        <button onclick="openHl_('${pre}${k}o')" class="w-full flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold truncate">${esc(p.name)}${p.role ? ` <span class="text-[10px] font-semibold txt-muted">${esc(p.role)}</span>` : ''}</span><span class="text-[11px] txt-muted shrink-0">${p.open.length} open</span></button>
+        <div class="flex flex-wrap gap-1">${chipH(pre + k + 's', p.silent.length, 'silent', 'bg-amber-500/15 text-amber-400')}${chipH(pre + k + 'l', p.late.length, 'late', 'bg-rose-500/15 text-rose-400')}${chipH(pre + k + 'c', p.confirm.length, 'to confirm', 'bg-sky-500/15 text-sky-400')}${!p.open.length ? '<span class="text-[10px] txt-muted">nothing open</span>' : (!p.silent.length && !p.late.length && !p.confirm.length ? '<span class="text-[10px] text-emerald-400 font-semibold">all updated</span>' : '')}</div>
       </div>`).join('')}</div></div>` : '';
+  const staffHtml = cardsHtml('Staff', H.staff, 'st') + cardsHtml('Subcontractors', H.subs, 'sb');
   const wsTiles = [];
   if (ws && (wsTotal('lookahead') || wsTotal('notReady'))) wsTiles.push(['notReady', 'Next 4 weeks', wsTotal('lookahead'), wsTotal('notReady') ? wsTotal('notReady') + ' hold points not ready' : 'activities (Rev.2)']);
   if (ws) (ws.order || []).filter(k => !['tasks', 'lookahead', 'notReady'].includes(k) && wsTotal(k) > 0).forEach(k => {
@@ -4916,7 +4913,11 @@ function todayBrief_(L, R, mt) {
     <div class="grid md:grid-cols-3 gap-2.5">
       ${sec('Meetings today', mt.length, mtHtml, `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">Meetings →</button>`)}
       ${sec('Finish today', '', finHtml2, goBtn('tasks', 'List'))}
-      ${sec('Important', imp.length, impHtml, goBtn('review', 'To review'))}
+      ${(() => { const ev = siteEvents_(today); const tdy = ev.filter(e => e.day === today), tmr = ev.filter(e => e.day !== today);
+        const row = e => `<div class="flex gap-2 text-xs leading-snug"><span class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${e.cls}">${esc(e.tag)}</span><span class="min-w-0">${esc(e.text)}<span class="txt-muted"> · ${esc(e.src)}</span></span></div>`;
+        const inner = (tdy.length ? tdy.slice(0, 6).map(row).join('') : '<div class="text-xs txt-muted">No inspection, test or visit found for today.</div>')
+          + (tmr.length ? `<div class="text-[10px] font-bold uppercase tracking-wide txt-muted pt-1">Tomorrow</div>${tmr.slice(0, 3).map(row).join('')}` : '');
+        return sec('Site today', tdy.length, inner, ''); })()}
     </div>
     <div class="space-y-2.5"><div class="text-[11px] font-bold uppercase tracking-wide txt-muted">Highlights</div>
       ${sinceHtml}${staffHtml}${wsHtml}
@@ -4924,6 +4925,44 @@ function todayBrief_(L, R, mt) {
       ${briefHtml}
     </div>
   </div>`;
+}
+
+/* v7.77.77 (his words: "replace it with today attending's like If there is inspection request or test or site
+   visit or test to be done or trial mix"): today's and tomorrow's site events from the IR registers, mail and
+   WhatsApp (a row that names the day, or says today / tomorrow), and follow-ups due that day. */
+const EVENT_RE_ = /\b(inspections?|inspection request|IR|witness|tests?|testing|trial mix|trial|site visit|visit|survey|cube|sampling|slump|load test|PDA|integrity test|walk ?down|joint inspection|calibration)\b/i;
+const EVENT_TAG_ = t => /trial/i.test(t) ? ['Trial mix', 'bg-purple-500/15 text-purple-400'] : /visit|walk/i.test(t) ? ['Visit', 'bg-sky-500/15 text-sky-400']
+  : /\b(tests?|testing|cube|sampling|slump|load test|PDA|integrity)\b/i.test(t) ? ['Test', 'bg-amber-500/15 text-amber-400'] : ['Inspection', 'bg-emerald-500/15 text-emerald-400'];
+function namesDay_(text, sent, day) {
+  const t = String(text || ''), d = +day.slice(8, 10), m = +day.slice(5, 7);
+  const mon = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'][m - 1];
+  if (new RegExp('\\b0?' + d + '(st|nd|rd|th)?[\\s/.-]*(' + mon + '[a-z]*|0?' + m + ')\\b', 'i').test(t)) return true;
+  if (new RegExp('\\b' + mon + '[a-z]*\\.?\\s*0?' + d + '\\b', 'i').test(t)) return true;
+  if (sent === day && /\btoday\b/i.test(t)) return true;
+  if (sent === addDays(day, -1) && /\btomorrow\b/i.test(t)) return true;
+  const wd = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'][new Date(day + 'T00:00:00Z').getUTCDay()];
+  return sent < day && sent >= addDays(day, -6) && new RegExp('\\b(on |this |coming )' + wd + '\\b', 'i').test(t);
+}
+function siteEvents_(today) {
+  const days = [today, addDays(today, 1)], out = [], seen = new Set();
+  const add = (day, text, src, key) => { const k = key || text.slice(0, 60); if (seen.has(k)) return; seen.add(k); const [tag, cls] = EVENT_TAG_(text); out.push({ day, tag, cls, text: text.slice(0, 140), src }); };
+  // IR register: requests dated today or tomorrow
+  (DB.qaqc || []).filter(r => /^IR/i.test(String(r.Type || ''))).forEach(r => {
+    const d = isoOf(r.Date);
+    if (days.includes(d)) add(d, cleanIds_(r.Description || r.Ref), 'IR ' + String(r.Ref || '').replace(/^AHT-1206-/, ''), r.Ref);
+  });
+  // mail and WhatsApp from the last week that name the day
+  if (isCmUser_()) (DB.inbox || []).forEach(x => {
+    if (inboxState_(x) === 'hidden') return;
+    const sent = isoOf(x.Date);
+    if (!sent || sent < addDays(today, -7)) return;
+    const txt = [x.Topic, x.TriageNote, textNoLinks(x.Summary)].filter(Boolean).join(' | ');
+    if (!EVENT_RE_.test(txt)) return;
+    days.forEach(day => { if (namesDay_(txt, sent, day)) add(day, cleanIds_(x.Topic || String(x.Summary || '').split(' | ')[0]) || 'Site event', (inboxSrc_(x) === 'wa' ? 'WhatsApp' : 'Mail') + ' · ' + personName_(x.Party), x.ID); });
+  });
+  // follow-ups due that day about a test, inspection or visit
+  teamSafe_(DB.items || []).filter(i => isOpenItem(i) && !isMeetingPt_(i) && days.includes(dueOf_(i)) && EVENT_RE_.test(String(i.Item || ''))).forEach(i => add(dueOf_(i), cleanIds_(i.Item), i.ID + ' · ' + (i.Owner || ''), i.ID));
+  return out;
 }
 
 /* v7.77.77 Highlights data, worked out from the items on this device. Meeting rows and MoM points stay in Meetings. */
@@ -4960,10 +4999,21 @@ function highlights_(L) {
     Object.keys(by).forEach(k => staff.push(by[k]));
     staff.sort((a, b) => (b.silent.length + b.late.length) - (a.silent.length + a.late.length) || b.open.length - a.open.length || a.name.localeCompare(b.name));
   }
+  // v7.77.77: the server's board (Users with their roles, so PD and QS show; subcontractors from the site records) wins
+  const SB = cm && DB.staffBoard && Array.isArray(DB.staffBoard.staff) ? DB.staffBoard : null;
+  const byId = new Map((DB.items || []).map(i => [String(i.ID), i]));
+  const pick = ids => (ids || []).map(id => byId.get(String(id))).filter(i => i && isOpenItem(i));
+  if (SB) {
+    staff.length = 0;
+    SB.staff.forEach(p => staff.push({ name: p.name, role: p.role || '', open: pick(p.open), silent: pick(p.silent), late: pick(p.late), confirm: pick(p.reported) }));
+    staff.sort((a, b) => (b.silent.length + b.late.length) - (a.silent.length + a.late.length) || b.open.length - a.open.length || a.name.localeCompare(b.name));
+  }
+  const subs = SB && Array.isArray(SB.subs) ? SB.subs.map(p => ({ name: p.name, role: '', open: pick(p.open), silent: pick(p.silent), late: pick(p.late), confirm: [] })).filter(p => p.open.length) : [];
   Object.keys(HL_).forEach(k => delete HL_[k]);
   Object.assign(HL_, { closed: ['Closed since yesterday', closed], added: ['New since yesterday', added], week: ['Due this week', week], blocked: ['Blocked: waiting and past due', blocked] });
-  staff.forEach((p, k) => { HL_['st' + k + 'o'] = [p.name + ': open', p.open]; HL_['st' + k + 's'] = [p.name + ': no update for 3+ working days', p.silent]; HL_['st' + k + 'l'] = [p.name + ': past due', p.late]; HL_['st' + k + 'c'] = [p.name + ': reported closed, to confirm', p.confirm]; });
-  return { closed, added, week, weekLate, blocked, staff };
+  const reg = (pre, list) => list.forEach((p, k) => { HL_[pre + k + 'o'] = [p.name + ': open', p.open]; HL_[pre + k + 's'] = [p.name + ': no update for 3+ working days', p.silent]; HL_[pre + k + 'l'] = [p.name + ': past due', p.late]; HL_[pre + k + 'c'] = [p.name + ': reported closed, to confirm', p.confirm]; });
+  reg('st', staff); reg('sb', subs);
+  return { closed, added, week, weekLate, blocked, staff, subs };
 }
 /* working days (Sat-Thu) after a until b */
 function workdays_(a, b) {
@@ -4976,7 +5026,7 @@ function openHl_(key) {
   const h = HL_[key];
   if (!h || !h[1].length) return;
   const today = serverToday();
-  openModal(h[0] + ' (' + h[1].length + ')', `<div class="space-y-2">${h[1].slice(0, 80).map(i => itemCard_(i, today)).join('')}${h[1].length > 80 ? `<div class="text-[11px] txt-muted">Showing 80 of ${h[1].length}.</div>` : ''}</div>`);
+  openModal(h[0] + ' (' + h[1].length + ')', `<div class="space-y-2">${h[1].slice(0, 80).map(i => itemCard_(i, today)).join('')}${h[1].length > 80 ? `<div class="text-[11px] txt-muted">Showing 80 of ${h[1].length}.</div>` : ''}</div>`, true);
 }
 
 /* Open points for one meeting today: for the weekly progress meeting, the MoM points due at it
