@@ -2878,7 +2878,6 @@ function viewFollowups() {
       ${ITEM_FILTERS.map(f => `
         <button onclick="STATE.itemFilter='${f}';render()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border ${STATE.itemFilter===f?'bg-blue-600 text-white border-blue-600':'card-sub txt-muted'}">${f} (${all.filter(x => itemFilterMatch(x, f, today)).length})</button>
       `).join('')}
-      ${(() => { const n = isCmUser_() ? all.filter(x => isOpenItem(x) && isMeetingPt_(x)).length : 0; return n ? `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">${n} MoM points are on Meetings →</button>` : ''; })()}
       <select onchange="STATE.itemOwner=this.value;render()" class="ml-auto px-3 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">
         ${owners.map(o => `<option value="${esc(o)}" ${STATE.itemOwner===o?'selected':''}>Owner: ${esc(o)}</option>`).join('')}
       </select>
@@ -2910,7 +2909,9 @@ function itemCard_(i, today, kids) {
         const mpt = isMeetingPt_(i), mst = mtgState_(i), rv = reviewOf_(i);
         const mstCls = mst === 'Reported closed' ? 'bg-emerald-500/15 text-emerald-400' : (mst === 'Carried' ? 'bg-amber-500/15 text-amber-400' : 'bg-blue-500/15 text-blue-400');
         const fk = focusMap_()[String(i.ID)] || '';
-        const linked = isCmUser_() ? (DB.inbox || []).filter(x => String(x.LinkedItemID || '') === String(i.ID)) : [];
+        // v7.77.77: mail and WhatsApp the inbox check matched to this task show on it by themselves, so nobody types the update
+        const linked = isCmUser_() ? (DB.inbox || []).filter(x => (String(x.LinkedItemID || '') === String(i.ID) || (String(x.MatchItemID || '') === String(i.ID) && inboxState_(x) !== 'hidden')))
+          .sort((a, b) => String(b.Date).localeCompare(String(a.Date))) : [];
         return `<div class="card p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 ${done ? 'opacity-65' : ''}">
           <div class="flex-1 min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -2919,7 +2920,7 @@ function itemCard_(i, today, kids) {
               <button onclick="openPartyDrawer('${esc(party)}')" class="badge-party px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold">${esc(party)}</button>
               ${i.Priority ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeClass(i.Priority)}">${esc(i.Priority)}</span>` : ''}
               ${!done && due && due < today ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold">Overdue ${esc(due)}</span>` : (i.Due && !(mpt && !due) ? `<span class="txt-muted">· Due ${esc(due ? fmtShort_(due) : cleanIds_(i.Due))}${due && !isoOf(i.Due) ? ' (' + esc(cleanIds_(String(i.Due).replace(/\b\d{1,2}[\s/-]+[A-Za-z]{3}[a-z]*\.?[\s/,-]+\d{4}\b/, ''))) + ')' : ''}</span>` : '')}
-              ${mpt && !done ? `<span class="px-2 py-0.5 rounded-md ${mstCls} font-semibold">${esc(mst)}</span>` : ''}
+              ${mpt && !done ? `<span class="px-2 py-0.5 rounded-md ${mst === 'Reported closed' ? mstCls : 'bg-blue-500/15 text-blue-400'} font-semibold">${mst === 'Reported closed' ? 'Reported closed' : 'MoM point'}</span>` : ''}
               ${mpt && !done && rv ? `<span class="px-2 py-0.5 rounded-md ${rv < today && mst !== 'Reported closed' ? 'bg-rose-500/15 text-rose-400' : 'bg-slate-500/15 txt-muted'} font-semibold">Meeting ${esc(fmtShort_(rv))}</span>` : ''}
               ${mpt && i.SourceRef ? `<span class="txt-muted">· ${esc(i.SourceRef)}${i.MoMItem ? ' item ' + esc(i.MoMItem) : ''}</span>` : ''}
               ${i.WaitingOn ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 font-semibold">Waiting on ${esc(i.WaitingOn)}</span>` : ''}
@@ -2942,13 +2943,8 @@ function itemCard_(i, today, kids) {
             <button onclick="openItemHistory('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="History"><i data-lucide="history" class="w-4 h-4"></i></button>
             ${ME && !done ? `<button onclick="setFocus_('${esc(i.ID)}','${fk === 'VIP' ? '' : 'VIP'}')" class="btn-touch px-2.5 rounded-xl card-sub text-sm font-semibold ${fk === 'VIP' ? 'text-amber-400' : ''}" title="${fk === 'VIP' ? 'Remove from Focus' : 'Add to Focus'}">${fk === 'VIP' ? '★' : '☆'}</button>
               <button onclick="setFocus_('${esc(i.ID)}','${fk === 'Team' ? '' : 'Team'}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold ${fk === 'Team' ? 'text-blue-400' : ''}" title="${fk === 'Team' ? 'Back to my lists' : 'Leave it with the team until done'}">${fk === 'Team' ? 'Mine again' : 'With team'}</button>` : ''}
-            ${!canEdit() || done || !mpt ? '' : `
-              <button onclick="openNextStep_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Next step">Next step</button>
-              ${mst !== 'Reported closed' ? `<button onclick="openReportClosed_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Report closed</button>` : ''}
-              ${isCmUser_() ? `<button onclick="openCloseMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-emerald-400">Close</button>
-              <button onclick="carryMtg_('${esc(i.ID)}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold hover:border-amber-400">Carry</button>` : ''}
-            `}
-            ${!canEdit() || (mpt && !done) ? '' : (!done ? `
+            ${!canEdit() || done ? '' : `<button onclick="openMomUpdate_('${esc(i.ID)}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold" title="Latest update, next step, owner, due">Update</button>`}
+            ${!canEdit() ? '' : (!done ? `
               <button onclick="snoozeItem('${esc(i.ID)}', 1)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 1 day">+1d</button>
               <button onclick="snoozeItem('${esc(i.ID)}', 3)" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold hover:border-amber-400" title="Snooze 3 days">+3d</button>
               <button onclick="openDoneModal('${esc(i.ID)}')" class="btn-touch px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1">
@@ -3153,7 +3149,7 @@ function meetingPointsBlock_(lastMomHtml, inner) {
   // v7.77.77 (his words: "this part at the top not required, the one downside is ok with the updates inside"):
   // the points sit inside the next weekly meeting's card
   if (inner) return P.all.length ? `<details class="card-sub rounded-xl p-3 space-y-2" ${STATE.mtgPtsClosed ? '' : 'open'} ontoggle="STATE.mtgPtsClosed=!this.open">
-      <summary class="cursor-pointer font-bold text-[11px] uppercase tracking-wide txt-muted">Points to raise (${P.all.length}) · latest update under each</summary>
+      <summary class="cursor-pointer font-bold text-[11px] uppercase tracking-wide txt-muted">Points to raise (${P.all.length}) · latest update under each · they are tasks in Follow-ups</summary>
       <div class="mt-2 flex flex-wrap items-center gap-2">${listSearch_('mtg', 'Search ID, point, owner, MoM')}${lq ? shownCount_(pts.length, P.all.length, 'points') : ''}</div>
       <div data-keep-scroll="mtg" class="mt-2 space-y-2">${secHtml || '<div class="text-xs txt-muted">No meeting points match.</div>'}</div>
     </details>` : '';
@@ -3848,7 +3844,7 @@ async function openItemHistory(id) {
 }
 
 /* ---------- Tasks filters ---------- */
-const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'Waiting on Others', 'Done']; // v7.77.77: MoM points live in Meetings only
+const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'MoM points', 'Waiting on Others', 'Done']; // v7.77.77 (his words: "mom points to be added to tasks not seperate"): MoM points are normal tasks; the chip only filters
 const isOpenItem = i => !/^(Done|Dropped)$/i.test(String(i.Status || ''));
 const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
 const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.UpdatedAt) || isoOf(i.Updated);
@@ -3959,9 +3955,8 @@ function itemFilterMatch(i, f, today) {
   if (f === 'Done') return /^Done$/i.test(i.Status);
   if (!isOpenItem(i)) return false;
   if (/^meeting$/i.test(String(i.Type || '').trim())) return false; // round 6 (item 3): standing meeting rows live in the Meetings tab only
-  // v7.77.77: for the CM, MoM points are on the Meetings tab; staff see their own points here (19 Dec: Junaid saw 0 tasks)
-  if (isMeetingPt_(i) && isCmUser_()) return false;
   if (f === 'Overdue') return !!due && due < today;
+  if (f === 'MoM points') return isMeetingPt_(i);
   if (f === 'Waiting on Others') return !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(i.Status);
   if (f === 'My Today') return isMine(i) && !snoozed && ((due && due <= today) || (!due && /critical|high/i.test(i.Priority || '')));
   return true;
@@ -4986,7 +4981,7 @@ function siteEvents_(today) {
     days.forEach(day => { if (namesDay_(txt, sent, day)) add(day, cleanIds_(x.Topic || String(x.Summary || '').split(' | ')[0]) || 'Site event', (inboxSrc_(x) === 'wa' ? 'WhatsApp' : 'Mail') + ' · ' + personName_(x.Party), x.ID); });
   });
   // follow-ups due that day about a test, inspection or visit
-  teamSafe_(DB.items || []).filter(i => isOpenItem(i) && !isMeetingPt_(i) && days.includes(dueOf_(i)) && EVENT_RE_.test(String(i.Item || ''))).forEach(i => add(dueOf_(i), cleanIds_(i.Item), i.ID + ' · ' + (i.Owner || ''), i.ID));
+  teamSafe_(DB.items || []).filter(i => isOpenItem(i) && days.includes(dueOf_(i)) && EVENT_RE_.test(String(i.Item || ''))).forEach(i => add(dueOf_(i), cleanIds_(i.Item), i.ID + ' · ' + (i.Owner || ''), i.ID));
   return out;
 }
 
@@ -4994,7 +4989,7 @@ function siteEvents_(today) {
 const HL_ = {};
 function highlights_(L) {
   const today = L.today, yest = addDays(today, -1), cm = isCmUser_();
-  const pool = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim()) && !isMeetingPt_(i)));
+  const pool = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim())));
   const open = pool.filter(isOpenItem);
   const lastUpd = i => [isoOf(i.UpdatedAt), isoOf(i.Updated), isoOf(i.EvidenceDate)].filter(Boolean).sort().pop() || isoOf(i.CreatedAt) || '';
   const closed = pool.filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) >= yest).sort((a, b) => doneIso_(b).localeCompare(doneIso_(a)));
