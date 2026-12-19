@@ -1003,7 +1003,7 @@ function viewToday() {
 
       <!-- Right Stack: Inbox (CM only) + Manpower -->
       <div class="space-y-4">
-        ${can('VIEW_CM_PRIVATE_INBOX') ? inboxPanel_() : ''}
+        ${can('VIEW_CM_PRIVATE_INBOX') ? `<button onclick="STATE.mdPane='review';setTab('myday')" class="card p-4 w-full text-left space-y-1"><div class="font-bold text-sm">Inbox and findings</div><div class="text-xs txt-muted">Now in My Day, To review: ${(DB.inbox || []).filter(x => inboxState_(x) === 'important').length} important.</div></button>` : ''}
 
         <div class="card p-4 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -4329,94 +4329,15 @@ function textNoLinks(t) {
 /* ---------- v7.77.7 (19 Dec): Inbox sorted by importance ----------
    The hourly sync hides chat, gate pings, daily reports, older mails of a thread and our own
    transmittals (Triage Hide), and rates the rest Important or Info with a topic and the open
-   follow-up it matches. Important shows first; rows on one topic fold into one card. Nothing is
-   deleted: Hidden shows what was hidden and why. Add to links a row to the matching follow-up
-   (the text stays CM-only); New point makes a follow-up as Promote did. */
+   follow-up it matches. The rows are shown in My Day, To review (reviewList_), merged with the
+   findings to check. Nothing is deleted. Add to links a row to the matching follow-up (the text
+   stays CM-only). */
 function inboxState_(x) {
   const p = String(x.Promoted || '').toUpperCase();
   if (p === 'TRUE' || p === 'DISMISSED' || p === 'LINKED') return 'closed';
   return x.Triage === 'Hide' ? 'hidden' : (x.Triage === 'Important' ? 'important' : (x.Triage ? 'info' : 'new'));
 }
 function inboxSrc_(x) { const s = String(x.Source || x.ID); return /^MAIL|mail/i.test(s) ? 'mail' : (/^WA|whatsapp/i.test(s) ? 'wa' : 'note'); }
-const INB_RANK_ = { important: 0, new: 1, info: 2, hidden: 3 };
-function inboxGroups_(list) {
-  const out = [], byTopic = new Map();
-  list.forEach(x => {
-    const t = String(x.Topic || '').trim().toLowerCase();
-    if (t && x.Kind !== 'Logistics' && byTopic.has(t)) { byTopic.get(t).more.push(x); return; }
-    const g = { head: x, more: [] };
-    if (t) byTopic.set(t, g);
-    out.push(g);
-  });
-  return out;
-}
-function inboxCard_(g) {
-  const x = g.head, st = inboxState_(x);
-  const item = x.MatchItemID ? (DB.items || []).find(i => String(i.ID) === String(x.MatchItemID) && isOpenItem(i)) : null;
-  const id = esc(x.ID);
-  return `<div class="card-sub p-3 space-y-2 ${st === 'important' ? 'border-amber-500/40' : ''}">
-    ${inboxBody(x)}
-    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-      ${st === 'important' ? '<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-bold">Important</span>' : (st === 'new' ? '<span class="px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 font-bold">Not sorted yet</span>' : '')}
-      ${x.Kind ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(x.Kind)}</span>` : ''}
-      ${x.Topic ? `<span class="txt-muted">${esc(cleanIds_(x.Topic))}</span>` : ''}
-    </div>
-    ${x.TriageNote && st !== 'hidden' ? `<div class="text-xs text-amber-400">${esc(cleanIds_(x.TriageNote))}</div>` : ''}
-    ${item ? `<div class="text-xs"><span class="font-semibold text-blue-400">Matches ${esc(item.ID)}:</span> ${esc(cleanIds_(item.Item).slice(0, 110))}</div>` : ''}
-    ${g.more.length ? `<details class="text-[11px]"><summary class="cursor-pointer txt-muted font-semibold">${g.more.length} more on this topic</summary>
-      <div class="mt-1 space-y-1">${g.more.map(m => `<div class="card-sub rounded-lg p-2"><span class="font-semibold">${esc(personName_(m.Party))}</span> <span class="txt-muted">${esc(String(m.Date || '').slice(0, 16))}</span><div class="txt-muted">${esc(cleanIds_(textNoLinks(m.Summary)).slice(0, 200))}</div></div>`).join('')}</div></details>` : ''}
-    <div class="flex flex-wrap gap-1.5">
-      ${item ? `<button data-id="${id}" data-item="${esc(item.ID)}" onclick="linkInboxRow_(this.dataset.id,this.dataset.item)" class="flex-1 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 text-xs font-semibold">Add to ${esc(item.ID)}</button>` : ''}
-      <button data-id="${id}" onclick="promoteInboxItem(this.dataset.id)" class="flex-1 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1"><i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> New point</button>
-      <button data-id="${id}" onclick="linkInboxAsk_(this.dataset.id)" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">Link</button>
-      ${st === 'hidden'
-        ? `<button data-id="${id}" onclick="triageInboxRows_([this.dataset.id],'Info')" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">Keep</button>`
-        : `<button data-id="${id}" onclick="triageInboxRows_([this.dataset.id],'${st === 'important' ? 'Info' : 'Important'}')" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">${st === 'important' ? 'Not important' : 'Important'}</button>
-           <button data-id="${id}" onclick="triageInboxRows_([this.dataset.id],'Hide')" class="px-2.5 py-1.5 rounded-lg card-sub txt-muted text-xs font-semibold">Hide</button>`}
-      <button data-id="${id}" onclick="dismissInboxItem(this.dataset.id)" class="px-2.5 py-1.5 rounded-lg card-sub hover:border-rose-400 txt-muted text-xs font-semibold">Dismiss</button>
-    </div>
-  </div>`;
-}
-function inboxPanel_() {
-  const rows = (DB.inbox || []).filter(x => inboxState_(x) !== 'closed');
-  const imp = rows.filter(x => inboxState_(x) === 'important');
-  const kept = rows.filter(x => inboxState_(x) !== 'hidden');
-  const hid = rows.filter(x => inboxState_(x) === 'hidden');
-  const view = STATE.inbView || (imp.length ? 'important' : 'kept');
-  const src = STATE.inbSrc || 'all';
-  const base = view === 'important' ? imp : (view === 'hidden' ? hid : kept);
-  const inSrc = x => src === 'all' || inboxSrc_(x) === src;
-  const list = base.filter(x => inSrc(x) && (!STATE.search || JSON.stringify(x).toLowerCase().includes(STATE.search)))
-    .sort((a, b) => (INB_RANK_[inboxState_(a)] - INB_RANK_[inboxState_(b)]) || String(b.Date || '').localeCompare(String(a.Date || '')));
-  const show = STATE.inbShow || 12;
-  const n = k => base.filter(x => inboxSrc_(x) === k).length;
-  let body = '';
-  if (view === 'hidden') {
-    const gate = {}, other = [];
-    list.forEach(x => {
-      if (x.Kind === 'Logistics') { const k = (cleanIds_(x.Topic) || 'Gate') + ' · ' + fmtShort_(isoOf(x.Date) || String(x.Date || '').slice(0, 10)); gate[k] = (gate[k] || 0) + 1; }
-      else other.push(x);
-    });
-    const why = {}; other.forEach(x => { const k = x.TriageNote || x.Kind || 'Hidden'; why[k] = (why[k] || 0) + 1; });
-    body = (Object.keys(gate).length ? `<div class="card-sub rounded-lg p-2.5 text-xs space-y-0.5"><div class="font-semibold">Gate and truck messages</div>${Object.keys(gate).map(k => `<div class="flex justify-between txt-muted"><span>${esc(k)}</span><span>${gate[k]}</span></div>`).join('')}</div>` : '')
-      + (Object.keys(why).length ? `<div class="text-[11px] txt-muted">${Object.keys(why).map(k => `${esc(cleanIds_(k))} (${why[k]})`).join(' · ')}</div>` : '')
-      + other.slice(0, show).map(x => inboxCard_({ head: x, more: [] })).join('');
-    if (other.length > show) body += `<button onclick="STATE.inbShow=${show + 12};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${other.length - show} left)</button>`;
-  } else {
-    const groups = inboxGroups_(list);
-    body = groups.slice(0, show).map(inboxCard_).join('')
-      + (groups.length > show ? `<button onclick="STATE.inbShow=${show + 12};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${groups.length - show} left)</button>` : '');
-  }
-  return `<div class="card p-4 space-y-2.5">
-    <div class="flex items-center justify-between gap-2">
-      <h2 class="font-bold text-sm">Inbox: mail, WhatsApp and notes</h2>
-      <span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 font-bold">${imp.length} important</span>
-    </div>
-    ${chipRow_([['important', `Important (${imp.length})`], ['kept', `All kept (${kept.length})`], ['hidden', `Hidden (${hid.length})`]], view, 'STATE.inbShow=0;STATE.inbView')}
-    ${chipRow_([['all', 'All'], ['mail', `Mail (${n('mail')})`], ['wa', `WhatsApp (${n('wa')})`], ['note', `Notes (${n('note')})`]], src, 'STATE.inbShow=0;STATE.inbSrc')}
-    ${body || `<div class="text-xs txt-muted p-3 card-sub">${view === 'important' ? 'Nothing important waiting.' : 'Inbox clear.'}</div>`}
-  </div>`;
-}
 async function inboxPost_(action, payload, okMsg) {
   try {
     const res = await apiPost(action, payload);
@@ -4751,10 +4672,18 @@ function watchCount_() {
   const all = (DB.insights || []).filter(x => !/^Cleared$/i.test(String(x.Status || '')) && insVerdict_(x) !== 'Dismissed');
   return cm ? all.filter(x => insVerdict_(x) !== 'Verified').length : all.filter(x => insVerdict_(x) === 'Verified').length;
 }
+/* v7.77.7 round 2 (19 Dec, his words: "my day is my task and highlights of important things"):
+   My Day = today's brief (meetings today, what must finish today, important messages and findings,
+   highlights), then Focus, My tasks and To review. To review merges the inbox and the findings to
+   check, one card per message with its findings, where he makes a task and names who owns it.
+   Follow-ups with others live only in the Follow-ups tab. */
 function viewMyDay() {
   const L = myDayLists_(), today = L.today, cm = L.cm;
-  const nCheck = watchCount_();
-  let pane = STATE.mdPane || (L.vip.some(isOpenItem) ? 'focus' : 'tasks');
+  const R = reviewList_();
+  const rImp = R.filter(c => c.rank === 0).length;
+  const mt = meetingsToday_(today);
+  let pane = STATE.mdPane === 'check' ? 'review' : (STATE.mdPane === 'follow' ? 'tasks' : STATE.mdPane);
+  if (!pane) pane = L.vip.some(isOpenItem) ? 'focus' : 'tasks';
   const head = `<div class="flex flex-wrap items-center justify-between gap-3">
       <div><h1 class="text-xl lg:text-2xl font-extrabold">My Day</h1>
         <p class="text-xs txt-muted">${esc(fmtDateLong(today))}${ME && ME.name ? ' · ' + esc(ME.name) : ''}${ME && ME.role ? ' · ' + esc(ME.role) : ''}</p></div>
@@ -4763,27 +4692,22 @@ function viewMyDay() {
         <button onclick="STATE.itemFilter='Done';STATE.doneFrom='${addDays(today, -7)}';STATE.doneTo='';setTab('followups')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="history" class="w-4 h-4"></i> Done history</button>
       </div>
     </div>`;
-  // v7.18: one job per tile. Do today, Chase today, meeting points, the top of To check.
   const doToday = L.overdue.concat(L.dueToday);
-  const chase = L.follow.filter(i => dueOf_(i) && dueOf_(i) <= today);
-  const P = meetingPts_(), toMark = P.undecided.length + (cm ? P.toConfirm.length : 0);
-  const tile = (label, n, cls, sub, go) => `<button onclick="${go === 'meetings' ? "setTab('meetings')" : `STATE.mdPane='${go}';render()`}" class="card p-3.5 text-left ${pane === go ? 'border-blue-600' : ''}"><div class="text-[11px] txt-muted font-semibold">${label}</div><div class="text-2xl font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${sub}</div></button>`;
   const vipOpen = L.vip.filter(isOpenItem), vipLate = vipOpen.filter(i => dueOf_(i) && dueOf_(i) < today).length;
-  const tiles = `<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+  const tile = (label, n, cls, sub, go) => `<button onclick="${go === 'meetings' ? "setTab('meetings')" : `STATE.mdPane='${go}';render()`}" class="card p-3.5 text-left ${pane === go ? 'border-blue-600' : ''}"><div class="text-[11px] txt-muted font-semibold">${label}</div><div class="text-2xl font-extrabold ${cls}">${n}</div><div class="text-[10px] txt-muted">${sub}</div></button>`;
+  const tiles = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      ${tile('Finish today', doToday.length, 'text-rose-400', L.overdue.length + ' overdue · ' + L.doneToday.length + ' done', 'tasks')}
       ${tile('Focus', vipOpen.length, 'text-amber-400', (vipLate ? vipLate + ' overdue · ' : '') + L.team.length + ' with team', 'focus')}
-      ${tile('Do today', doToday.length, 'text-rose-400', L.overdue.length + ' overdue · ' + L.doneToday.length + ' done', 'tasks')}
-      ${tile('Chase today', chase.length, 'text-purple-400', 'of ' + L.follow.length + ' follow ups', 'follow')}
-      ${tile('Meeting points', P.review.length, 'text-blue-400', toMark ? toMark + ' to mark' : 'for ' + fmtShort_(P.next), 'meetings')}
-      ${tile('To check', nCheck, 'text-sky-400', cm ? 'top 10 below' : 'checked findings', 'check')}
+      ${tile('To review', R.length, 'text-sky-400', rImp + ' important', 'review')}
+      ${tile('Meetings today', mt.length, 'text-blue-400', mt.length ? esc(mt[0].Time || '') + ' ' + esc(String(mt[0].Title || '').slice(0, 24)) : 'none today', 'meetings')}
     </div>`;
-  const seg = chipRow_([['focus', `Focus (${vipOpen.length})`], ['tasks', `My tasks (${L.open.length})`], ['follow', `Follow ups (${L.follow.length})`], ['check', `To check (${nCheck})`]], pane, 'STATE.mdPane');
+  const seg = chipRow_([['focus', `Focus (${vipOpen.length})`], ['tasks', `My tasks (${L.open.length})`], ['review', `To review (${R.length})`]], pane, 'STATE.mdPane');
   let body = '';
   if (pane === 'focus') body = focusPane_(L);
-  else if (pane === 'follow') body = followPane_(L, chase);
-  else if (pane === 'check') body = watchBlock_(10);
+  else if (pane === 'review') body = reviewPane_(R);
   else {
     body = `<div class="flex"><div class="ml-auto">${exportBtns_('mytasks')}</div></div>`
-      + myDaySection_('Do today', doToday, 'Nothing due or overdue.', today, 'bg-rose-500/15 text-rose-400')
+      + myDaySection_('Finish today', doToday, 'Nothing due or overdue.', today, 'bg-rose-500/15 text-rose-400')
       + (L.soon.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Next 7 days (${L.soon.length})</summary><div class="mt-3 space-y-2">${L.soon.slice(0, 40).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Later or no date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.doneToday.length ? myDaySection_('Done today', L.doneToday, '', today, 'bg-emerald-500/15 text-emerald-400') : '');
@@ -4791,7 +4715,235 @@ function viewMyDay() {
   const ws = cm
     ? `<details class="card p-3" ${STATE.cmWsOpen ? 'open' : ''} ontoggle="STATE.cmWsOpen=this.open"><summary class="cursor-pointer font-bold text-sm">My workspace: lookahead, hold points, clocks, letters</summary><div class="mt-3">${STATE.cmWsOpen ? workspaceBlock_() : ''}</div></details>`
     : workspaceBlock_();
-  return `<div class="space-y-4">${head}${tiles}${briefBlock()}<div class="space-y-3">${seg}${body}</div>${ws}</div>`;
+  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}${tiles}<div class="space-y-3">${seg}${body}</div>${ws}</div>`;
+}
+
+/* Meetings on a day, from the Meetings tab, by time; cancelled ones left out. */
+function meetingsToday_(day) {
+  return (DB.meetings || []).filter(m => String(m.Date || '').slice(0, 10) === day && !/cancel/i.test(String(m._status || m.Status || '')))
+    .sort((a, b) => String(a.Time || '').localeCompare(String(b.Time || '')));
+}
+
+/* Today's brief, built on the page from live data, so it is always today's. The 07:00 red flags
+   (Daily_Brief rows dated today) show under Highlights. */
+function todayBrief_(L, R, mt) {
+  const today = L.today;
+  const line = (id, text, cls) => `<div class="flex gap-2 text-xs leading-snug">${id ? `<span class="font-mono font-bold ${cls || 'text-blue-400'} shrink-0">${esc(id)}</span>` : '<span class="txt-muted shrink-0">·</span>'}<span class="min-w-0">${esc(text)}</span></div>`;
+  const sec = (title, n, inner, go) => `<div class="card-sub rounded-xl p-3 space-y-1.5"><div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold uppercase tracking-wide txt-muted">${title}${n !== '' ? ` (${n})` : ''}</span>${go || ''}</div>${inner}</div>`;
+  const goBtn = (pane, label) => `<button onclick="STATE.mdPane='${pane}';render()" class="text-[11px] text-blue-400 font-semibold">${label} →</button>`;
+  // meetings today
+  const P = meetingPts_();
+  const mtHtml = mt.length ? mt.slice(0, 5).map(m => line(m.Time || '', [m.Title, m.Parties].filter(Boolean).join(' · '))).join('')
+    + (P.next === today && P.review.length ? line('', P.review.length + ' meeting points to review before the meeting') : '')
+    : `<div class="text-xs txt-muted">No meetings today${P.next ? '. Next weekly meeting ' + esc(fmtShort_(P.next)) : ''}.</div>`;
+  // must finish today
+  const fin = L.overdue.concat(L.dueToday);
+  const finHtml = fin.length ? fin.slice(0, 5).map(i => line(i.ID, cleanIds_(i.Item).slice(0, 120) + (dueOf_(i) && dueOf_(i) < today ? ' (due ' + fmtShort_(dueOf_(i)) + ')' : ''), dueOf_(i) && dueOf_(i) < today ? 'text-rose-400' : 'text-blue-400')).join('')
+    + (fin.length > 5 ? `<div class="text-[11px] txt-muted">and ${fin.length - 5} more in My tasks</div>` : '')
+    : '<div class="text-xs txt-muted">Nothing due today.</div>';
+  // important messages and findings
+  const imp = R.filter(c => c.rank === 0);
+  const impHtml = imp.length ? imp.slice(0, 4).map(c => line('', reviewTitle_(c).slice(0, 130))).join('')
+    + (imp.length > 4 ? `<div class="text-[11px] txt-muted">and ${imp.length - 4} more in To review</div>` : '')
+    : `<div class="text-xs txt-muted">${R.length ? 'Nothing marked important. ' + R.length + ' to review.' : 'Nothing waiting.'}</div>`;
+  // highlights: focus overdue, the 07:00 red flags (today's only), follow-ups past due (count only)
+  const hl = [];
+  const vipLate = L.vip.filter(i => isOpenItem(i) && dueOf_(i) && dueOf_(i) < today);
+  if (vipLate.length) hl.push(line('', vipLate.length + ' focus item' + (vipLate.length > 1 ? 's are' : ' is') + ' past due: ' + vipLate.slice(0, 3).map(i => i.ID).join(', ')));
+  const lateFollow = L.follow.filter(i => dueOf_(i) && dueOf_(i) < today).length;
+  if (lateFollow) hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${lateFollow} follow-ups with others are past due.</span><button onclick="setTab('followups')" class="text-[11px] text-blue-400 font-semibold">Follow-ups →</button></div>`);
+  const brief = (DB.dailyBrief || []).filter(r => isoOf(r.Date) === today);
+  const latest = (DB.dailyBrief || []).map(r => isoOf(r.Date)).filter(Boolean).sort().pop();
+  const briefHtml = brief.length
+    ? `<details class="text-xs" ${STATE.briefOpen ? 'open' : ''} ontoggle="STATE.briefOpen=this.open"><summary class="cursor-pointer font-semibold">Morning red flags (${brief.length})</summary><div class="mt-2 space-y-2">${brief.map((r, i) => briefRow_(r, today, i)).join('')}</div></details>`
+    : `<div class="text-[11px] txt-muted">The morning red flags for today are not written yet${latest ? ' (last one ' + esc(fmtShort_(latest)) + ')' : ''}.</div>`;
+  return `<div class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-sm">Daily Brief</h2><span class="text-[11px] txt-muted">${esc(fmtDateLong(today))}</span></div>
+    <div class="grid md:grid-cols-2 gap-2.5">
+      ${sec('Meetings today', mt.length, mtHtml, `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">Meetings →</button>`)}
+      ${sec('Finish today', fin.length, finHtml, goBtn('tasks', 'My tasks'))}
+      ${sec('Important', imp.length, impHtml, goBtn('review', 'To review'))}
+      ${sec('Highlights', '', (hl.join('') || '<div class="text-xs txt-muted">No other highlights.</div>') + briefHtml, '')}
+    </div>
+  </div>`;
+}
+
+/* ---------- To review: inbox rows and findings to check, merged ----------
+   One card per message, with any findings that came from it. Findings with no message
+   (items, submittals) are cards of their own. Hidden messages come back only when a finding
+   points at them. A message already made a task, linked or dismissed drops out with its findings. */
+function reviewList_() {
+  const cm = isCmUser_();
+  const inbox = cm ? (DB.inbox || []) : [];
+  const byId = new Map(inbox.map(x => [String(x.ID), x]));
+  const ins = (DB.insights || []).filter(x => !/^Cleared$/i.test(String(x.Status || '')) && insVerdict_(x) !== 'Dismissed'
+    && (cm ? insVerdict_(x) !== 'Verified' : insVerdict_(x) === 'Verified'));
+  const cards = new Map(), loose = [];
+  inbox.forEach(x => { const st = inboxState_(x); if (st === 'closed' || st === 'hidden') return; cards.set(String(x.ID), { key: 'I:' + x.ID, row: x, finds: [] }); });
+  ins.forEach(f => {
+    const row = byId.get(String(f.Source || '').trim());
+    if (row) {
+      if (inboxState_(row) === 'closed') return;
+      if (!cards.has(String(row.ID))) cards.set(String(row.ID), { key: 'I:' + row.ID, row, finds: [] });
+      cards.get(String(row.ID)).finds.push(f);
+    } else loose.push({ key: 'F:' + f.Key, row: null, finds: [f] });
+  });
+  const all = [...cards.values(), ...loose];
+  all.forEach(c => {
+    const st = c.row ? inboxState_(c.row) : '';
+    c.rank = (st === 'important' || c.finds.some(f => insVerdict_(f) === 'Conflict')) ? 0 : (c.finds.length ? 1 : (st === 'new' ? 2 : 3));
+    c.date = String((c.row && c.row.Date) || (c.finds[0] && c.finds[0].Date) || '');
+    c.src = c.row ? inboxSrc_(c.row) : 'finding';
+  });
+  const q = STATE.search;
+  return all.filter(c => !q || JSON.stringify([c.row, c.finds]).toLowerCase().includes(q))
+    .sort((a, b) => a.rank - b.rank || b.date.localeCompare(a.date));
+}
+function reviewTitle_(c) {
+  const f = c.finds[0];
+  if (f && cleanIds_(f.Finding)) return (cleanIds_(f.Topic) ? cleanIds_(f.Topic) + ': ' : '') + cleanIds_(f.Finding);
+  const x = c.row || {};
+  const parts = cleanIds_(textNoLinks(x.Summary)).split(/\s+\|\s+/);
+  return (personName_(x.Party) ? personName_(x.Party) + ': ' : '') + (x.TriageNote && x.Triage === 'Important' ? cleanIds_(x.TriageNote) : parts[0]);
+}
+function reviewCard_(c, more) {
+  const x = c.row, cm = isCmUser_(), canVerify = can('APPROVE_CONFLICTS') || !ME;
+  const st = x ? inboxState_(x) : '';
+  const item = x && x.MatchItemID ? (DB.items || []).find(i => String(i.ID) === String(x.MatchItemID) && isOpenItem(i)) : null;
+  const key = esc(c.key);
+  const btn = (label, fn, cls) => `<button data-k="${key}" onclick="${fn}" class="btn-touch px-3 rounded-xl text-xs font-semibold ${cls || 'card-sub'}">${label}</button>`;
+  const finds = c.finds.map(f => `<div class="space-y-0.5">
+      <div class="text-xs font-semibold">${esc(cleanIds_(f.Topic) || 'Finding')}${insVerdict_(f) === 'Conflict' ? ' <span class="text-rose-400">· Conflict</span>' : ''}</div>
+      <div class="text-sm leading-snug">${esc(cleanIds_(f.Finding))}</div>
+      ${cleanIds_(f.Suggestion) ? `<div class="text-xs text-amber-400">Next step: ${esc(cleanIds_(f.Suggestion))}</div>` : ''}
+    </div>`).join('');
+  return `<div class="card-sub rounded-xl p-3 space-y-2 ${c.rank === 0 ? 'border-amber-500/40' : ''}">
+    ${x ? inboxBody(x) : `<div class="flex items-center justify-between text-[11px]"><span class="font-bold text-blue-400">Finding · ${esc(cleanIds_(c.finds[0].Source) || 'records')}</span><span class="txt-muted">${esc(String(c.date).slice(0, 16))}</span></div>`}
+    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+      ${c.rank === 0 ? '<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-bold">Important</span>' : ''}
+      ${st === 'new' ? '<span class="px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 font-bold">Not sorted yet</span>' : ''}
+      ${x && x.Kind ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(x.Kind)}</span>` : ''}
+      ${x && x.Topic ? `<span class="txt-muted">${esc(cleanIds_(x.Topic))}</span>` : ''}
+    </div>
+    ${x && x.TriageNote && st !== 'hidden' ? `<div class="text-xs text-amber-400">${esc(cleanIds_(x.TriageNote))}</div>` : ''}
+    ${finds}
+    ${item ? `<div class="text-xs"><span class="font-semibold text-blue-400">Matches ${esc(item.ID)}:</span> ${esc(cleanIds_(item.Item).slice(0, 110))}</div>` : ''}
+    ${more && more.length ? `<details class="text-[11px]"><summary class="cursor-pointer txt-muted font-semibold">${more.length} more on this topic</summary>
+      <div class="mt-1 space-y-1">${more.map(m => `<div class="card-sub rounded-lg p-2">${esc(reviewTitle_(m).slice(0, 200))}</div>`).join('')}</div></details>` : ''}
+    <div class="flex flex-wrap gap-1.5">
+      ${canEdit() ? btn('Make task', 'openAssign_(this.dataset.k)', 'bg-blue-600 hover:bg-blue-500 text-white') : ''}
+      ${cm && item ? btn('Add to ' + esc(item.ID), `linkReview_(this.dataset.k,'${esc(item.ID)}')`, 'bg-emerald-600/20 text-emerald-400') : ''}
+      ${cm && x ? btn('Link', 'linkInboxAsk_(this.dataset.k.slice(2))') : ''}
+      ${cm && canVerify && c.finds.length ? btn('Verified', "reviewVerdict_(this.dataset.k,'Verified')") + btn('Conflict', "reviewVerdict_(this.dataset.k,'Conflict')") : ''}
+      ${cm && x ? (st === 'important' ? btn('Not important', "triageInboxRows_([this.dataset.k.slice(2)],'Info')") : btn('Important', "triageInboxRows_([this.dataset.k.slice(2)],'Important')")) : ''}
+      ${cm && x && st !== 'hidden' ? btn('Hide', "triageInboxRows_([this.dataset.k.slice(2)],'Hide')") : ''}
+      ${cm ? btn('Dismiss', 'reviewDismiss_(this.dataset.k)', 'card-sub hover:border-rose-400') : ''}
+    </div>
+  </div>`;
+}
+function reviewPane_(R) {
+  const cm = isCmUser_();
+  const src = STATE.rvSrc || 'all';
+  const n = k => R.filter(c => c.src === k).length;
+  const list = R.filter(c => src === 'all' || c.src === src);
+  // fold messages on one topic into the newest card
+  const groups = [], byTopic = new Map();
+  list.forEach(c => {
+    const t = String(c.row && c.row.Topic || '').trim().toLowerCase();
+    if (t && byTopic.has(t)) { byTopic.get(t).more.push(c); return; }
+    const g = { c, more: [] };
+    if (t) byTopic.set(t, g);
+    groups.push(g);
+  });
+  const show = STATE.rvShow || 15;
+  const hidden = cm ? (DB.inbox || []).filter(x => inboxState_(x) === 'hidden').length : 0;
+  return `<div class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-bold text-sm">To review</h3>
+      <span class="text-[11px] txt-muted">${cm ? 'Mail, WhatsApp, notes and findings in one list. Make task names who owns it.' : 'Checked findings for your work.'}</span>
+    </div>
+    ${chipRow_([['all', `All (${R.length})`], ['mail', `Mail (${n('mail')})`], ['wa', `WhatsApp (${n('wa')})`], ['note', `Notes (${n('note')})`], ['finding', `Findings (${n('finding')})`]], src, 'STATE.rvShow=0;STATE.rvSrc')}
+    ${cm && can('APPROVE_CONFLICTS') && oldFindings_().length ? `<button onclick="bulkDismissOld_()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Dismiss ${Math.min(oldFindings_().length, 150)} findings older than ${OLD_FINDING_DAYS_} days</button>` : ''}
+    ${groups.slice(0, show).map(g => reviewCard_(g.c, g.more)).join('') || '<div class="text-xs txt-muted">Nothing to review.</div>'}
+    ${groups.length > show ? `<button onclick="STATE.rvShow=${show + 15};render()" class="w-full py-2 rounded-xl card-sub text-xs font-semibold">Show more (${groups.length - show} left)</button>` : ''}
+    ${hidden ? `<div class="text-[11px] txt-muted">${hidden} messages are hidden (chat, gate pings, daily reports, older mails of a thread, our own transmittals).</div>` : ''}
+  </div>`;
+}
+function reviewCardByKey_(k) { return reviewList_().find(c => c.key === k) || null; }
+function peopleList_() {
+  const set = new Set(['Mahmood']);
+  (DB.items || []).forEach(i => [i.Owner, i.WaitingOn].forEach(v => String(v || '').split(/[,;/&]/).forEach(p => { p = p.trim(); if (p && p.length < 40) set.add(p); })));
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+/* Make task: the text, who owns it, due date, priority, who it waits on. */
+function openAssign_(k) {
+  const c = reviewCardByKey_(k);
+  if (!c) return;
+  const f = c.finds[0];
+  const text = f ? [cleanIds_(f.Topic), cleanIds_(f.Suggestion) || cleanIds_(f.Finding)].filter(Boolean).join(': ') : reviewTitle_(c);
+  const owner = (c.row && c.row.MatchItemID && ((DB.items || []).find(i => i.ID === c.row.MatchItemID) || {}).Owner) || 'Mahmood';
+  openModal('Make task', `
+    <div><label class="text-xs font-semibold">Task</label><textarea id="asText" rows="3" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none">${esc(text.slice(0, 400))}</textarea></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Who owns it</label><input id="asOwner" list="asPeople" value="${esc(owner)}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+      <div><label class="text-xs font-semibold">Due</label><input id="asDue" type="date" value="${todayIso()}" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="text-xs font-semibold">Priority</label><select id="asPrio" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none"><option>Critical</option><option selected>High</option><option>Med</option><option>Low</option></select></div>
+      <div><label class="text-xs font-semibold">Waiting on (optional)</label><input id="asWait" list="asPeople" class="w-full mt-1 p-2 rounded-xl card-sub text-xs outline-none" /></div>
+    </div>
+    <datalist id="asPeople">${peopleList_().map(p => `<option value="${esc(p)}"></option>`).join('')}</datalist>
+    <p class="text-[11px] txt-muted">The task goes to Follow-ups, where its owner sees it.</p>
+    <button data-k="${esc(k)}" onclick="submitAssign_(this.dataset.k)" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save task</button>`);
+}
+async function submitAssign_(k) {
+  const c = reviewCardByKey_(k);
+  const text = document.getElementById('asText').value.trim();
+  if (!c || !text) return toast('Enter the task first', true);
+  const owner = document.getElementById('asOwner').value.trim() || 'Mahmood', due = document.getElementById('asDue').value;
+  const priority = document.getElementById('asPrio').value, waitingOn = document.getElementById('asWait').value.trim();
+  closeModal();
+  if (c.row) {
+    c.row.Promoted = 'TRUE'; saveCache(); render();
+    try {
+      const res = await apiPost('promoteInbox', { id: c.row.ID, text, owner, due, priority, waitingOn, source: c.row.Source });
+      DB.items = res.items; DB.inbox = res.inbox; saveCache(); render();
+      toast('Task ' + res.itemId + ' made for ' + owner);
+    } catch (e) { c.row.Promoted = ''; saveCache(); render(); toast('Not saved: ' + e.message, true); return; }
+  } else {
+    const ch = { Item: text, Owner: owner, Due: due, Priority: priority, Status: 'Open' };
+    if (waitingOn) ch.WaitingOn = waitingOn;
+    queueOp('Items', 'NEW-' + newId().slice(0, 8), 'create', ch);
+    toast('Task saved for ' + owner);
+  }
+  const keys = c.finds.map(f => f.Key).filter(Boolean);
+  if (keys.length) await reviewVerdictKeys_(keys, 'Verified', 'Task made');
+}
+async function reviewVerdictKeys_(keys, verdict, note) {
+  (DB.insights || []).forEach(x => { if (keys.includes(x.Key)) x.Verification = verdict; });
+  render();
+  try {
+    const r = await apiCall('verifyInsight', keys.length === 1 ? { key: keys[0], verdict, note } : { keys, verdict, note });
+    if (Array.isArray(r.insights)) DB.insights = r.insights;
+    saveCache(); render();
+  } catch (e) { toast('Finding not updated: ' + e.message, true); }
+}
+function reviewVerdict_(k, verdict) {
+  const c = reviewCardByKey_(k);
+  if (!c) return;
+  reviewVerdictKeys_(c.finds.map(f => f.Key).filter(Boolean), verdict, '').then(() => toast('Marked ' + verdict));
+}
+function reviewDismiss_(k) {
+  const c = reviewCardByKey_(k);
+  if (!c) return;
+  const keys = c.finds.map(f => f.Key).filter(Boolean);
+  if (c.row) dismissInboxItem(c.row.ID);
+  if (keys.length) reviewVerdictKeys_(keys, 'Dismissed', 'Dismissed with the message');
+}
+function linkReview_(k, itemId) {
+  const c = reviewCardByKey_(k);
+  if (!c || !c.row) return;
+  linkInboxRow_(c.row.ID, itemId);
 }
 function followPane_(L, chase) {
   const today = L.today;
