@@ -1056,6 +1056,23 @@ function viewToday() {
 const BL_WINDOWS = ['Next 4 weeks', 'Next 2 weeks', '2-4 weeks', 'Start date passed (Rev.2)', 'Later', 'All']; // v7.77.7 round 5: Next 4 weeks = the lookahead and its hold points in one list
 function blFlagClass_(f) { return f === 'Critical' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : f === 'Near-critical' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'card-sub txt-muted'; }
 function blReadyClass_(r) { return r === 'Ready' ? 'text-emerald-400' : r === 'Not ready' ? 'text-rose-400' : r === 'Check' ? 'text-amber-400' : 'txt-muted'; }
+/* v7.77.7: the newest P6 update Planning uploaded (data date, progress, forecast finish vs Rev.2). */
+function blUpdateStrip_(u) {
+  if (!u || (!u.file && !u.fileNote)) return '';
+  if (!u.file) return `<div class="card-sub p-3 text-[11px] text-amber-400">${esc(u.fileNote)}. The forecast stays on Rev.2 dates.</div>`;
+  const late = u.daysLate === '' || u.daysLate == null ? null : num(u.daysLate);
+  const varPct = u.actualPct !== '' && u.plannedPct !== '' ? Math.round((num(u.actualPct) - num(u.plannedPct)) * 10) / 10 : null;
+  const tile = (l, v, sub, cls) => `<div class="card-sub p-3"><div class="text-[11px] txt-muted font-semibold">${l}</div><div class="text-lg font-extrabold ${cls || ''}">${v}</div>${sub ? `<div class="text-[10px] txt-muted">${sub}</div>` : ''}</div>`;
+  return `<div class="space-y-2">
+    <p class="text-[11px] txt-muted">Programme update: <b>${esc(u.file)}</b>${u.dataDate ? ' · data date ' + esc(fmtShort_(u.dataDate)) : ''} · ${num(u.matched)} of ${num(u.total)} activities matched${u.at ? ' · read ' + esc(u.at) : ''}</p>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      ${tile('Actual progress', u.actualPct !== '' ? esc(u.actualPct) + '%' : '—', 'weighted by the Rev.2 WT% loading')}
+      ${tile('Planned (Rev.2)', u.plannedPct !== '' ? esc(u.plannedPct) + '%' : '—', u.dataDate ? 'at ' + esc(fmtShort_(u.dataDate)) : '')}
+      ${tile('Variance', varPct === null ? '—' : (varPct > 0 ? '+' : '') + varPct + '%', 'actual minus planned', varPct !== null && varPct < 0 ? 'text-rose-400' : 'text-emerald-400')}
+      ${tile('Forecast finish', u.forecastFinish ? esc(fmtShort_(u.forecastFinish)) : '—', u.rev2Finish ? 'Rev.2 ' + esc(fmtShort_(u.rev2Finish)) + (late !== null ? ' · ' + (late > 0 ? '+' : '') + late + ' days' : '') : '', late !== null && late > 0 ? 'text-rose-400' : '')}
+    </div>
+  </div>`;
+}
 function viewBaseline_() {
   const all = DB.baseline || [];
   const meta = DB.baselineMeta || {};
@@ -1077,6 +1094,7 @@ function viewBaseline_() {
         <h2 class="font-extrabold text-base">Baseline Rev.2 (${all.length} activities)</h2>
         <p class="text-xs txt-muted">${hasUpdate ? 'Forecast dates from the latest P6 update.' : 'Rev.2 has no progress, so dates are Rev.2 plan dates until Planning adds an update file.'} Critical = float 0 days or less, near-critical = up to 14 days.</p>
       </div>
+      ${blUpdateStrip_(meta.update || {})}
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         ${[['Critical', cnt(a => a.FloatFlag === 'Critical'), 'text-rose-400'], ['Near-critical', cnt(a => a.FloatFlag === 'Near-critical'), 'text-amber-400'],
            ['Not ready, next 4 weeks', cnt(a => soon(a) && a.Readiness === 'Not ready'), 'text-rose-400'], ['Rev.2 start passed', cnt(a => a.StartWindow === 'Start date passed (Rev.2)'), 'txt-muted']]
