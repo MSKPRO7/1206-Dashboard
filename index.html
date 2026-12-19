@@ -4802,13 +4802,10 @@ function viewMyDay() {
     body = `<div class="flex"><div class="ml-auto">${exportBtns_('mytasks')}</div></div>`
       + myDaySection_('Finish today', doToday, 'Nothing due or overdue.', today, 'bg-rose-500/15 text-rose-400')
       + (L.soon.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Next 7 days (${L.soon.length})</summary><div class="mt-3 space-y-2">${L.soon.slice(0, 40).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
-      + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">Later or no date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
+      + (L.later.length ? `<details class="card p-3"><summary class="cursor-pointer font-bold text-sm">My other tasks: due later or no due date (${L.later.length})</summary><div class="mt-3 space-y-2">${L.later.slice(0, 60).map(i => itemCard_(i, today)).join('')}</div></details>` : '')
       + (L.doneToday.length ? myDaySection_('Done today', L.doneToday, '', today, 'bg-emerald-500/15 text-emerald-400') : '');
   }
-  const ws = cm
-    ? `<details class="card p-3" ${STATE.cmWsOpen ? 'open' : ''} ontoggle="STATE.cmWsOpen=this.open"><summary class="cursor-pointer font-bold text-sm">My workspace: lookahead, hold points, clocks, letters</summary><div class="mt-3">${STATE.cmWsOpen ? workspaceBlock_() : ''}</div></details>`
-    : workspaceBlock_();
-  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}${tiles}<div class="space-y-3">${seg}${body}</div>${ws}</div>`;
+  return `<div class="space-y-4">${head}${todayBrief_(L, R, mt)}${tiles}<div class="space-y-3">${seg}${body}</div></div>`;
 }
 
 /* Meetings on a day, from the Meetings tab, by time; cancelled ones left out. */
@@ -4852,6 +4849,15 @@ function todayBrief_(L, R, mt) {
   if (gave.length) hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>Tasks you gave today: ${gave.map(g => esc(g.owner) + ' (' + g.items.length + ')').join(', ')}.</span><button onclick="setTab('followups')" class="text-[11px] text-blue-400 font-semibold shrink-0">Follow-ups →</button></div>`);
   const lateFollow = L.follow.filter(i => dueOf_(i) && dueOf_(i) < today).length;
   if (lateFollow) hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${lateFollow} follow-ups with others are past due.</span><button onclick="setTab('followups')" class="text-[11px] text-blue-400 font-semibold">Follow-ups →</button></div>`);
+  // v7.77.7 round 4: the workspace (hold points, lookahead, clocks, letters, procurement, petty cash) as one count each
+  const ws = DB.workspace && DB.workspace._for === (ME && ME.email) ? DB.workspace : null;
+  loadWorkspace_();
+  const tabs = visibleTabs().map(t => t.id);
+  if (ws) (ws.order || []).filter(k => k !== 'tasks' && ws.sections[k] && num(ws.sections[k].total) > 0).forEach(k => {
+    const sct = ws.sections[k], go = WS_GOTO[k] && tabs.includes(WS_GOTO[k]) ? WS_GOTO[k] : '';
+    const extra = k === 'pettyCash' && sct.summary ? ' (' + esc(sct.summary.totalRO) + ' RO)' : '';
+    hl.push(`<div class="flex gap-2 text-xs"><span class="txt-muted">·</span><span>${esc(sct.title)}: ${num(sct.total)}${extra}.</span>${go ? `<button onclick="setTab('${go}')" class="text-[11px] text-blue-400 font-semibold shrink-0">Open →</button>` : ''}</div>`);
+  });
   const brief = (DB.dailyBrief || []).filter(r => isoOf(r.Date) === today);
   const latest = (DB.dailyBrief || []).map(r => isoOf(r.Date)).filter(Boolean).sort().pop();
   const briefHtml = brief.length
