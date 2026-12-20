@@ -233,7 +233,7 @@ const LS_CACHE = 'p1206_data_cache_v7';   // v7: new key, so data cached by the 
 const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
-const PAGE_VERSION = '7.77.77'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_VERSION = '8.0.0'; // keep equal to VERSION in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -3212,7 +3212,7 @@ function meetingCalendar_() {
         ${c.events.map(evHtml).join('') || '<div class="text-[10px] txt-muted">Nothing</div>'}
       </div>`).join('')}
     </div>
-    <div class="text-[10px] txt-muted">${isCmUser_() && (DB.calendar || []).length ? 'From your company calendar (with each answer), the Meetings list' : 'From the Meetings list'}, calendar mails, the IR register, and mail or WhatsApp that name the day.${isCmUser_() && !(DB.calendar || []).length ? ' <span class="text-amber-400">Your company calendar is not linked yet: one step in the AHT Mail script.</span>' : ''}</div>
+    <div class="text-[10px] txt-muted">${isCmUser_() && (DB.calendar || []).length ? 'From your company calendar' + calAsOf_() + ' (with each answer), the Meetings list' : 'From the Meetings list'}, calendar mails, the IR register, and mail or WhatsApp that name the day.${isCmUser_() && !(DB.calendar || []).length ? ' <span class="text-amber-400">Your company calendar is not linked yet: one step in the AHT Mail script.</span>' : ''}</div>
   </div>`;
 }
 /* v7.77.77 (his words: "brief is good but to short, i want to keep it short into small points but not like this and
@@ -4021,7 +4021,10 @@ function askPeople_() {
   return list.filter(p => p && p.name).sort((a, b) => a.name.localeCompare(b.name));
 }
 function askStale_(i, today) {
-  const lu = [isoOf(i.UpdatedAt), isoOf(i.Updated), isoOf(i.EvidenceDate)].filter(Boolean).sort().pop() || isoOf(i.CreatedAt) || '';
+  // v8.0 (P2-5): count from the day they were asked (AskedAt), so later edits do not reset it; only team members turn red
+  const who = String(i.WaitingOn || '').trim();
+  if (!who || !askPeople_().some(p => p.name === who)) return 0;
+  const lu = isoOf(i.AskedAt) || [isoOf(i.UpdatedAt), isoOf(i.Updated), isoOf(i.EvidenceDate)].filter(Boolean).sort().pop() || isoOf(i.CreatedAt) || '';
   const n = lu ? workdays_(lu, today || serverToday()) : 0;
   return n >= 2 ? n : 0;
 }
@@ -4274,7 +4277,9 @@ function reviewOf_(i) {
 const isLow_ = i => /^low$/i.test(String((i && i.Priority) || '').trim());
 const isStandingMtg_ = i => isStanding_(i) && /\bmeeting\b/i.test(String(i.Item || ''));
 const mtgState_ = i => String((i && i.MeetingState) || '').trim() || 'Open';
-const isCmUser_ = () => !ME || can('VIEW_CM_PRIVATE_INBOX');
+const isCmUser_ = () => !!ME && can('VIEW_CM_PRIVATE_INBOX'); // v8.0 (P4-5): not CM until sign-in has loaded
+// v8.0 (P2-8): when the company calendar last reached the app
+const calAsOf_ = () => { const t = (DB.calendar || []).map(c => String(c.SyncedAt || '')).filter(Boolean).sort().pop(); return t ? ' (as of ' + esc(t.replace('T', ' ').slice(0, 16)) + ')' : ''; };
 function progressDates_() {
   return [...new Set((DB.meetings || []).filter(m => mtgKind_(m.Title) === 'weekly' && !/cancel/i.test(String(m.Status || ''))) // v7.77.77: the client weekly only, not the marine weekly
     .map(m => isoOf(m.Date)).filter(Boolean))].sort();
