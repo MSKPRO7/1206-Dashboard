@@ -1064,7 +1064,23 @@ function viewToday() {
    v7.4 (P4.4): Rev.2 baseline view on the Schedule tab
 ============================================================================ */
 const BL_WINDOWS = ['Next 4 weeks', 'Next 2 weeks', '2-4 weeks', 'Start date passed (Rev.2)', 'Later', 'All']; // v7.77.7 round 5: Next 4 weeks = the lookahead and its hold points in one list
-function blFlagClass_(f) { return f === 'Critical' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : f === 'Near-critical' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'card-sub txt-muted'; }
+function blFlagClass_(f) { return f === 'Driving path' ? 'bg-rose-600/25 text-rose-300 border-rose-500/50' : f === 'Behind finish' || f === 'Critical' || f === 'Critical (0)' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : f === 'Near-critical' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'card-sub txt-muted'; }
+/* 20e: float bands from TotalFloatDays. Driving path = within 5 days of the most negative float of the open activities;
+   Behind finish = any other negative float; Critical (0) = exactly 0; Near-critical = up to 14 days. */
+const BL_DRIVE_DAYS_ = 5;
+function blBands_(all) {
+  const open = all.filter(a => a.TotalFloatDays !== '' && a.TotalFloatDays != null && !/^Complete/i.test(String(a.Status || '')));
+  const min = open.reduce((m, a) => Math.min(m, Number(a.TotalFloatDays)), Infinity);
+  const band = a => {
+    if (a.TotalFloatDays === '' || a.TotalFloatDays == null || /^Complete/i.test(String(a.Status || ''))) return '';
+    const tf = Number(a.TotalFloatDays);
+    if (isNaN(tf)) return '';
+    if (tf < 0) return isFinite(min) && min < 0 && tf <= min + BL_DRIVE_DAYS_ ? 'Driving path' : 'Behind finish';
+    if (tf === 0) return 'Critical (0)';
+    return a.FloatFlag === 'Near-critical' ? 'Near-critical' : '';
+  };
+  return { band, min: isFinite(min) ? min : null };
+}
 function blReadyClass_(r) { return r === 'Ready' ? 'text-emerald-400' : r === 'Not ready' ? 'text-rose-400' : r === 'Check' ? 'text-amber-400' : 'txt-muted'; }
 /* v7.77.7: the newest P6 update Planning uploaded (data date, progress, forecast finish vs Rev.2). */
 function blUpdateStrip_(u) {
@@ -1087,12 +1103,14 @@ function viewBaseline_() {
   const all = DB.baseline || [];
   const meta = DB.baselineMeta || {};
   if (!all.length) return `<div class="card p-6 text-center text-xs txt-muted">The Rev.2 baseline is not built yet. It arrives with the first sync after setup 7.4-a.</div>`;
-  const win = STATE.blWin || 'Next 4 weeks', disc = STATE.blDisc || 'All', flag = STATE.blFlag || 'All', ready = STATE.blReady || 'All';
+  const win = STATE.blWin || 'Next 4 weeks', disc = STATE.blDisc || 'All', ready = STATE.blReady || 'All';
+  const BB = blBands_(all), band = BB.band;
+  const flag = ['All', 'Driving path', 'Behind finish', 'Critical (0)', 'Near-critical'].includes(STATE.blFlag) ? STATE.blFlag : 'All';
   const discs = ['All', ...[...new Set(all.map(a => a.Discipline).filter(Boolean))].sort()];
   const q = STATE.search || '';
   const soon4 = a => a.StartWindow === 'Next 2 weeks' || a.StartWindow === '2-4 weeks';
   const list = all.filter(a => (win === 'All' || (win === 'Next 4 weeks' ? soon4(a) : a.StartWindow === win)) && (disc === 'All' || a.Discipline === disc) &&
-    (flag === 'All' || a.FloatFlag === flag) && (ready === 'All' || a.Readiness === ready) &&
+    (flag === 'All' || band(a) === flag) && (ready === 'All' || a.Readiness === ready) &&
     (!q || (a.ActID + ' ' + a.Name + ' ' + a.Area + ' ' + a.Zone + ' ' + a.Crew).toLowerCase().includes(q)));
   const cnt = f => all.filter(f).length;
   const soon = a => a.StartWindow === 'Next 2 weeks' || a.StartWindow === '2-4 weeks';
@@ -1102,18 +1120,19 @@ function viewBaseline_() {
     <div class="card p-4 space-y-3">
       <div>
         <h2 class="font-extrabold text-base">Baseline Rev.2 (${all.length} activities)</h2>
-        <p class="text-xs txt-muted">${hasUpdate ? 'Forecast dates from the latest P6 update.' : 'Rev.2 has no progress, so dates are Rev.2 plan dates until Planning adds an update file.'} Critical = float 0 days or less, near-critical = up to 14 days.</p>
+        <p class="text-xs txt-muted">${hasUpdate ? 'Forecast dates from the latest P6 update.' : 'Rev.2 has no progress, so dates are Rev.2 plan dates until Planning adds an update file.'} Driving path = within ${BL_DRIVE_DAYS_} days of the most negative float${BB.min !== null && BB.min < 0 ? ' (' + BB.min + ' d)' : ''}; behind finish = other negative float; critical = float 0; near-critical = up to 14 days.</p>
       </div>
       ${blUpdateStrip_(meta.update || {})}
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        ${[['Critical', cnt(a => a.FloatFlag === 'Critical'), 'text-rose-400'], ['Near-critical', cnt(a => a.FloatFlag === 'Near-critical'), 'text-amber-400'],
-           ['Not ready, next 4 weeks', cnt(a => soon(a) && a.Readiness === 'Not ready'), 'text-rose-400'], ['Rev.2 start passed', cnt(a => a.StartWindow === 'Start date passed (Rev.2)'), 'txt-muted']]
-          .map(t => `<div class="card-sub p-3"><div class="text-[11px] txt-muted font-semibold">${t[0]}</div><div class="text-xl font-extrabold ${t[2]}">${t[1]}</div></div>`).join('')}
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        ${[['Driving path', cnt(a => band(a) === 'Driving path'), 'text-rose-300', 'Driving path'], ['Behind finish', cnt(a => band(a) === 'Behind finish'), 'text-rose-400', 'Behind finish'],
+           ['Critical (0)', cnt(a => band(a) === 'Critical (0)'), 'text-rose-400', 'Critical (0)'], ['Near-critical', cnt(a => band(a) === 'Near-critical'), 'text-amber-400', 'Near-critical'],
+           ['Not ready, next 4 weeks', cnt(a => soon(a) && a.Readiness === 'Not ready'), 'text-rose-400', ''], ['Rev.2 start passed', cnt(a => a.StartWindow === 'Start date passed (Rev.2)'), 'txt-muted', '']]
+          .map(t => `<div class="card-sub p-3${t[3] ? ' cursor-pointer' : ''}"${t[3] ? ` role="button" tabindex="0" onclick="STATE.blFlag='${t[3]}';STATE.blWin='All';render()"` : ''}><div class="text-[11px] txt-muted font-semibold">${t[0]}</div><div class="text-xl font-extrabold ${t[2]}">${t[1]}</div></div>`).join('')}
       </div>
       ${chipRow_(BL_WINDOWS.map(w => [w, w === 'Start date passed (Rev.2)' ? 'Start passed' : w]), win, 'STATE.blWin')}
       <div class="flex flex-wrap gap-2">
         <select onchange="STATE.blDisc=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${discs.map(d => `<option value="${esc(d)}" ${disc === d ? 'selected' : ''}>Discipline: ${esc(d)}</option>`).join('')}</select>
-        <select onchange="STATE.blFlag=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${['All', 'Critical', 'Near-critical'].map(d => `<option value="${d}" ${flag === d ? 'selected' : ''}>Float: ${d}</option>`).join('')}</select>
+        <select onchange="STATE.blFlag=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${['All', 'Driving path', 'Behind finish', 'Critical (0)', 'Near-critical'].map(d => `<option value="${d}" ${flag === d ? 'selected' : ''}>Float: ${d}</option>`).join('')}</select>
         <select onchange="STATE.blReady=this.value;render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${['All', 'Not ready', 'Check', 'Ready', 'No hold points'].map(d => `<option value="${d}" ${ready === d ? 'selected' : ''}>Hold points: ${d}</option>`).join('')}</select>
       </div>
       <p class="text-[11px] txt-muted">${list.length} shown${meta.builtDay ? ' · built ' + esc(meta.builtDay) : ''}</p>
@@ -1121,7 +1140,7 @@ function viewBaseline_() {
       ${list.length ? `<div class="grid md:grid-cols-2 gap-2">${list.slice(0, lim).map(a => `<div role="button" tabindex="0" onclick="openBaselineActivity('${esc(a.ActID)}')" class="card-sub p-3 space-y-1 text-left w-full cursor-pointer">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0"><div class="font-mono text-[10px] txt-muted break-all">${esc(a.ActID)}</div><div class="text-xs font-semibold line-clamp-2">${esc(a.Name)}</div></div>
-          ${a.FloatFlag ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(a.FloatFlag)}">${esc(a.FloatFlag)}</span>` : ''}
+          ${band(a) ? `<span class="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(band(a))}">${esc(band(a))}</span>` : ''}
         </div>
         <div class="text-[11px]"><b>${esc(a.FC_Start || a.BL_Start)}</b> to <b>${esc(a.FC_Finish || a.BL_Finish)}</b> · ${num(a.BL_Days)}d · float ${esc(a.TotalFloatDays)}d</div>
         <div class="text-[11px] txt-muted">${esc([a.Discipline, a.Zone, a.Area].filter(Boolean).join(' · '))}</div>
@@ -1142,7 +1161,7 @@ async function openBaselineActivity(id) {
     const pre = ['SD', 'MS', 'MAS', 'PQ', 'Permit', 'MEP'].map(k => a['Prereq_' + k] ? `<div class="text-[11px]"><b>${k}:</b> ${esc(a['Prereq_' + k])}</div>` : '').join('');
     document.getElementById('modalBody').innerHTML = `<div class="space-y-2">
       <div class="text-sm font-bold">${esc(a.Name)}</div>
-      <div class="flex flex-wrap gap-1.5">${a.FloatFlag ? `<span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(a.FloatFlag)}">${esc(a.FloatFlag)}</span>` : ''}<span class="px-2 py-0.5 rounded-full card-sub text-[10px] font-bold ${blReadyClass_(a.Readiness)}">${esc(a.Readiness)}</span><span class="px-2 py-0.5 rounded-full card-sub text-[10px] txt-muted">${esc(a.StartWindow)}</span></div>
+      <div class="flex flex-wrap gap-1.5">${(() => { const bd = blBands_(DB.baseline || []).band(a); return bd ? `<span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${blFlagClass_(bd)}">${esc(bd)}</span>` : ''; })()}<span class="px-2 py-0.5 rounded-full card-sub text-[10px] font-bold ${blReadyClass_(a.Readiness)}">${esc(a.Readiness)}</span><span class="px-2 py-0.5 rounded-full card-sub text-[10px] txt-muted">${esc(a.StartWindow)}</span></div>
       <div class="grid grid-cols-2 gap-2">
         ${row('Rev.2 start', a.BL_Start)}${row('Rev.2 finish', a.BL_Finish)}${row('Forecast start', a.FC_Start)}${row('Forecast finish', a.FC_Finish)}
         ${row('Duration (days)', a.BL_Days)}${row('Total float (days)', a.TotalFloatDays)}${row('Discipline', a.Discipline)}${row('Zone', a.Zone)}
@@ -6505,7 +6524,7 @@ const drillClick_ = k => (evt, els) => { if (els && els.length) chartDrill_(k, e
 const texClean_ = v => String(v == null ? '' : v).replace(/\$([^$]*)\$/g, '$1').replace(/\\geq?(?![a-zA-Z])/g, '≥').replace(/\\leq?(?![a-zA-Z])/g, '≤').replace(/\\times(?![a-zA-Z])/g, '×').replace(/\\pm(?![a-zA-Z])/g, '±').replace(/\^\\circ|\\circ(?![a-zA-Z])/g, '°')
   .replace(/\\text\{([^}]*)\}/g, '$1').replace(/\\,|\\;|\\ /g, ' ').replace(/\s{2,}/g, ' ').replace(/≥\s+/g, '≥ ').trim();
 const BL_COLS_ = [C_('Activity ID', 'ActID', 18), C_('Name', 'Name', 50), C_('Zone', 'Zone'), C_('WBS', 'WBS', 34), C_('BL start', b => isoOf(b.BL_Start)), C_('BL finish', b => isoOf(b.BL_Finish)),
-  C_('Forecast start', b => isoOf(b.FC_Start)), C_('Forecast finish', b => isoOf(b.FC_Finish)), C_('Forecast source', 'FC_Source'), C_('Float days', 'TotalFloatDays'), C_('Float flag', 'FloatFlag'), C_('Status', 'Status', 24)];
+  C_('Forecast start', b => isoOf(b.FC_Start)), C_('Forecast finish', b => isoOf(b.FC_Finish)), C_('Forecast source', 'FC_Source'), C_('Float days', 'TotalFloatDays'), C_('Float flag', 'FloatFlag'), C_('Float band', b => blBands_(DB.baseline || []).band(b)), C_('Status', 'Status', 24)];
 const LOOK_COLS_ = [C_('Window', r => lookWindow(r)), C_('Category', 'Category'), C_('Activity ID', 'ActivityID', 18), C_('Name', 'Name', 50), C_('Start', r => isoOf(r.Start) || r.Start), C_('Finish', r => isoOf(r.Finish) || r.Finish), C_('Float days', 'TotalFloat'), C_('Status', 'Status', 30), C_('Source', 'Source', 16)];
 const WBS_COLS_ = [C_('Milestone / WBS', 'Milestone', 34), C_('Level', 'Level'), C_('BL start', 'BLStart'), C_('BL finish', 'BLFinish'), C_('Act / forecast start', 'ActStart'), C_('Forecast finish', 'FcFinish'),
   C_('BL plan %', r => num(r.PlanPct)), C_('Impacted plan %', r => num(r.ImpPlanPct)), C_('Actual %', r => num(r.ActualPct)), C_('Var BL %', r => num(r.VarBL)), C_('Var impacted %', r => num(r.VarImp))];
