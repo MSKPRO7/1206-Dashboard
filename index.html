@@ -2102,6 +2102,7 @@ function subSuggest_(id) {
   const T = DB.deliverableTracker || [];
   const me = T.find(d => d.DeliverableID === id);
   if (!me || subLinks_()[id]) return null;
+  if (String(me.Court || '') !== 'With Us') return null; // 20d (B4): only a returned item can be replaced; a resubmission under review keeps its own number
   const fam = String(me.Type || '').split('-')[0];
   if (fam === 'TQ' || fam === 'PQ') return null;
   const a = subToks_(me.Title);
