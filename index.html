@@ -2970,7 +2970,13 @@ function viewMeetings() {
   const stOf = m => String(m._status || m.Status || '');
   const dOf = m => String(m.Date || '').slice(0, 10);
   const isPast = m => /completed|cancelled/i.test(stOf(m)) || (dOf(m) && dOf(m) < today);
-  const upcoming = all.filter(m => !isPast(m)).sort((x, y) => (dOf(x) + (x.Time || '')).localeCompare(dOf(y) + (y.Time || '')));
+  // 20 Dec (his words: "why showing muttarha square meeting 2 meeting ahaed, next meeting only is enough"): a repeating
+  // meeting shows its next date only; the week calendar above still shows every date
+  // a Meetings row joined to a calendar event belongs to both titles' series
+  const seriesKeys = m => [m.Title, m._cal && m._cal.title].map(t => calKey_(String(t || '').replace(/#\s*\d+/g, ''))).filter(Boolean);
+  const seenSeries = new Set();
+  const upcoming = all.filter(m => !isPast(m)).sort((x, y) => (dOf(x) + (x.Time || '')).localeCompare(dOf(y) + (y.Time || '')))
+    .filter(m => { const ks = seriesKeys(m); if (!ks.length) return true; const dup = ks.some(k => seenSeries.has(k)); ks.forEach(k => seenSeries.add(k)); return !dup; });
   const past = all.filter(isPast).sort((x, y) => (dOf(y) + (y.Time || '')).localeCompare(dOf(x) + (x.Time || '')));
   const weekly = m => /weekly|progress/i.test(String(m.Title || ''));
   const next = upcoming.find(weekly);
@@ -3106,9 +3112,10 @@ let MTG_LIST_ = [];
 function allMeetings_() {
   const today = serverToday();
   const list = (DB.meetings || []).map(m => Object.assign({}, m));
-  const findOn = (day, title) => list.find(m => isoOf(m.Date) === day && mtgNear_(m.Title, title));
+  // 20 Dec: same day and same start time is one meeting too (the Weekly #24 row and the calendar's Technical Meeting)
+  const findOn = (day, title, time) => list.find(m => isoOf(m.Date) === day && (mtgNear_(m.Title, title) || (time && String(m.Time || '').slice(0, 5) === time)));
   const add = (day, time, title, where, parties, cal, src) => {
-    let m = findOn(day, title);
+    let m = findOn(day, title, time);
     if (m) { if (cal) { m._cal = cal; if (cal.time) m.Time = cal.time; if (!m.Location && cal.where) m.Location = cal.where; } return; }
     list.push({ ID: 'CAL-' + day + '-' + calKey_(title).replace(/ /g, '_'), Date: day, Time: time, Title: title, Location: where, Parties: parties,
       Status: day < today ? 'Completed' : 'Upcoming', Agenda: cal && cal.notes ? cal.notes : '', _cal: cal, _src: src });
@@ -3211,7 +3218,9 @@ function briefData_(m) {
     if (!dt || dt <= prev || dt > d || inboxState_(x) === 'hidden') return false;
     return key.some(w => has(x.Party, w) || has(String(x.Summary || '').split(' | ')[0], w));
   }).sort((a, b) => String(b.Date).localeCompare(String(a.Date))) : [];
-  const agenda = String(m.Agenda || '').split(/;\s*|,\s+(?![^()]*\))|\n+/).map(t => t.replace(/^\s*(and|&)\s+/i, '').trim()).filter(t => t.length > 2);
+  const agenda = String(m.Agenda || '').replace(/\b(best|kind|warm)?\s*regards\b[\s\S]*$/i, '').replace(/^\s*(dear\s+[a-z ]{1,30}?[,:]?\s+)/i, '')
+    .split(/;\s*|,\s+(?![^()]*\))|\n+|\.\s+(?=[A-Z])/).map(t => t.replace(/^\s*(and|&)\s+/i, '').replace(/^(please be informed that|kindly)\s+/i, '').trim())
+    .filter(t => t.length > 2 && !/^(dear\b|hi\b|hello\b|thanks|thank you|regards|best regards)/i.test(t) && !/\+968|gsm|landline|ext\.|@/i.test(t));
   return { m, prev, prevM, weekly, open, closed, changed, quiet, mails, agenda, today };
 }
 const BRIEF_LISTS_ = {};
@@ -6707,7 +6716,7 @@ function chaseWaiting_() {
 const wkStart_ = iso => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };
 function workCharts_() {
   return `<div class="grid xl:grid-cols-2 gap-4">
-      <div class="card p-4"><div class="flex items-center justify-between gap-2 mb-1"><h3 class="font-bold text-sm">Overdue open items by owner</h3>${chartBtn_('o')}</div><p class="text-[11px] txt-muted mb-2">Open follow-up items past their due date today.</p>${chartOverdue_().length ? '<div class="h-64"><canvas id="chartOverdue"></canvas></div>' : `<div class="h-64 flex flex-col items-center justify-center gap-1 text-xs txt-muted card-sub text-center px-4"><div>No overdue items today.</div><div class="text-[11px]">${teamSafe_((DB.items || []).filter(i => isOpenItem(i) && !dueOf_(i) && !/^meeting$/i.test(String(i.Type || '').trim()))).length} open items have no due date, only a meeting to review them at.</div></div>`}</div>
+      <!-- 20 Dec (his words: "remove this overdue chart"): the overdue-by-owner chart is removed -->
       <div class="card p-4"><div class="flex items-center justify-between gap-2 mb-1"><h3 class="font-bold text-sm">Items due and closed each week</h3>${chartBtn_('w')}</div><p class="text-[11px] txt-muted mb-2">Weeks start on Sunday. Closed counts use the done date.</p><div class="h-64"><canvas id="chartWeekly"></canvas></div></div>
       <div class="card p-4"><div class="flex items-center justify-between gap-2 mb-1"><h3 class="font-bold text-sm">Submittal days: with the consultant and with us</h3>${chartBtn_('s')}</div><p class="text-[11px] txt-muted mb-2">Average days per submittal, by type, from the submittal matrix.</p><div class="h-64"><canvas id="chartSubDays"></canvas></div></div>
       <div class="card p-4"><div class="flex items-center justify-between gap-2 mb-1"><h3 class="font-bold text-sm">IRs and NCRs each month</h3>${chartBtn_('q')}</div><p class="text-[11px] txt-muted mb-2">From the QA/QC register, by issue date.</p><div class="h-64"><canvas id="chartQa"></canvas></div></div>
