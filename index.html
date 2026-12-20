@@ -5262,8 +5262,8 @@ function todayBrief_(L, R, mt, day) {
   // v7.77.77 (his words: "where i can find the meeting brief ??"): a Brief button on each meeting, and tomorrow's meetings too
   const briefBtn = m => `<button onclick="openMeetingBrief_('${esc(m.ID)}')" class="shrink-0 px-2 py-0.5 rounded-lg bg-blue-600 text-white text-[10px] font-bold">Brief</button>`;
   const mtRow = m => `<div class="flex items-start justify-between gap-2">${line(m.Time || '', [m.Title, m.Parties].filter(Boolean).join(' · '))}${briefBtn(m)}</div>`;
-  const tmr = isToday ? meetingsToday_(addDays(today, 1)) : [];
-  const tmrHtml = tmr.length ? `<div class="text-[10px] font-bold uppercase tracking-wide txt-muted pt-1">Tomorrow</div>${tmr.slice(0, 4).map(mtRow).join('')}` : '';
+  // v8.0.0 20f (his words: "i think no need of tommorow here"): the day switcher shows tomorrow; no Tomorrow block
+  const tmrHtml = '';
   const mtHtml = (mt.length ? mt.slice(0, 5).map(m => {
     const pts = meetingPointsFor_(m, P, today);
     return mtRow(m)
@@ -5333,9 +5333,9 @@ function todayBrief_(L, R, mt, day) {
       ${sec('Meetings ' + dayWord, mt.length, mtHtml, `<button onclick="setTab('meetings')" class="text-[11px] text-blue-400 font-semibold">Meetings →</button>`)}
       ${sec(isToday ? 'Finish today' : 'Due ' + dayWord, '', finHtml2, isToday ? goBtn('tasks', 'List') : '')}
       ${(() => { const ev = siteEvents_(today); const tdy = ev.filter(e => e.day === today), tmr = ev.filter(e => e.day !== today);
-        const row = e => `<div class="flex gap-2 text-xs leading-snug"><span class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${e.cls}">${esc(e.tag)}</span><span class="min-w-0">${esc(e.text)}<span class="txt-muted"> · ${esc(e.src)}</span></span></div>`;
-        const inner = (tdy.length ? tdy.slice(0, 6).map(row).join('') : `<div class="text-xs txt-muted">No inspection, test or visit found ${dayWord}.</div>`)
-          + (tmr.length ? `<div class="text-[10px] font-bold uppercase tracking-wide txt-muted pt-1">Next day</div>${tmr.slice(0, 3).map(row).join('')}` : '');
+        const row = e => `<div class="flex gap-2 text-xs leading-snug"><span class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${e.cls}">${esc(e.tag)}</span><span class="min-w-0">${esc(e.text)}<span class="txt-muted"> · ${esc(e.src)}</span>${e.done ? ' <span class="text-emerald-400 font-semibold">✓</span>' : ''}</span></div>`;
+        // v8.0.0 20f (his words: "here also no need of tommorw"): the selected day only
+        const inner = tdy.length ? tdy.slice(0, 6).map(row).join('') : `<div class="text-xs txt-muted">No inspection, test or visit found ${dayWord}.</div>`;
         return sec('Site ' + dayWord, tdy.length, inner, ''); })()}
     </div>
     <div class="space-y-2.5"><div class="text-[11px] font-bold uppercase tracking-wide txt-muted">Highlights</div>
@@ -5363,12 +5363,12 @@ function namesDay_(text, sent, day) {
   return sent < day && sent >= addDays(day, -6) && new RegExp('\\b(on |this |coming )' + wd + '\\b', 'i').test(t);
 }
 function siteEvents_(today) {
-  const days = [today, addDays(today, 1)], out = [], seen = new Set();
-  const add = (day, text, src, key) => { const k = key || text.slice(0, 60); if (seen.has(k)) return; seen.add(k); const [tag, cls] = EVENT_TAG_(text); out.push({ day, tag, cls, text: text.slice(0, 140), src }); };
+  const days = [today], out = [], seen = new Set();
+  const add = (day, text, src, key, extra) => { const k = key || text.slice(0, 60); if (seen.has(k)) return; seen.add(k); text = siteText_(text); const [tag, cls] = EVENT_TAG_(text); out.push(Object.assign({ day, tag, cls, text: text.slice(0, 140), src }, extra || {})); };
   // IR register: requests dated today or tomorrow
   (DB.qaqc || []).filter(r => /^IR/i.test(String(r.Type || ''))).forEach(r => {
     const d = isoOf(r.Date);
-    if (days.includes(d)) add(d, cleanIds_(r.Description || r.Ref), 'IR ' + String(r.Ref || '').replace(/^AHT-1206-/, ''), r.Ref);
+    if (days.includes(d)) add(d, cleanIds_(r.Description || r.Ref), 'IR ' + String(r.Ref || '').replace(/^AHT-1206-/, ''), r.Ref, { ir: true, irText: String(r.Description || '') + ' ' + String(r.Location || r.Element || '') });
   });
   // mail and WhatsApp from the last week that name the day
   if (isCmUser_()) (DB.inbox || []).forEach(x => {
@@ -5377,12 +5377,36 @@ function siteEvents_(today) {
     if (!sent || sent < addDays(today, -7)) return;
     const txt = [x.Topic, x.TriageNote, textNoLinks(x.Summary)].filter(Boolean).join(' | ');
     if (!EVENT_RE_.test(txt)) return;
-    days.forEach(day => { if (namesDay_(txt, sent, day)) add(day, cleanIds_(x.Topic || String(x.Summary || '').split(' | ')[0]) || 'Site event', (inboxSrc_(x) === 'wa' ? 'WhatsApp' : 'Mail') + ' · ' + personName_(x.Party), x.ID); });
+    days.forEach(day => { if (namesDay_(txt, sent, day)) add(day, cleanIds_(x.Topic || String(x.Summary || '').split(' | ')[0]) || 'Site event', (inboxSrc_(x) === 'wa' ? 'WhatsApp' : 'Mail') + ' · ' + personName_(x.Party), x.ID, { msg: true, wa: inboxSrc_(x) === 'wa', who: personName_(x.Party), full: txt }); });
   });
   // follow-ups due that day about a test, inspection or visit
   teamSafe_(DB.items || []).filter(i => isOpenItem(i) && days.includes(dueOf_(i)) && EVENT_RE_.test(String(i.Item || ''))).forEach(i => add(dueOf_(i), cleanIds_(i.Item), i.ID + ' · ' + (i.Owner || ''), i.ID));
-  return out;
+  return foldSiteMsgs_(out);
 }
+
+/* v8.0.0 20f (his words: "this sreekumar mesaage in whatsapp is a photos shared that the IR-CIV-018 is done"):
+   a same-day site message of the same kind as an IR (an inspection message beside an IR) is proof on that IR's
+   line, not a second line. With several IRs that day it joins the one sharing a word; with one IR, that one.
+   Photos or "done / poured / completed / approved" words show it as done. The IR register itself is unchanged. */
+const SITE_STOP_ = new Set(['inspection', 'request', 'requests', 'works', 'work', 'marine', 'photo', 'photos', 'pouring', 'prepour', 'concrete', 'the', 'and', 'for', 'with', 'site', 'of', '1206']);
+function siteWords_(t) { return new Set(String(t || '').toLowerCase().replace(/[^a-z0-9\- ]+/g, ' ').split(/\s+/).filter(w => w.length > 2 && !SITE_STOP_.has(w))); }
+function foldSiteMsgs_(out) {
+  const keep = [];
+  out.forEach(e => {
+    if (!e.msg) { keep.push(e); return; }
+    const irs = out.filter(r => r.ir && r.day === e.day && r.tag === e.tag);
+    let hit = null;
+    if (irs.length === 1) hit = irs[0];
+    else if (irs.length > 1) { const w = siteWords_(e.full); hit = irs.find(r => [...siteWords_(r.text + ' ' + r.irText)].some(x => w.has(x))) || null; }
+    if (!hit) { keep.push(e); return; }
+    const done = /\[photo|photos?\b|\b(done|completed?|poured|approved|passed|closed)\b/i.test(e.full);
+    (hit.proof = hit.proof || []).push((done ? 'Done' : 'Update') + ' (' + (/\[photo|photos?\b/i.test(e.full) ? 'photos, ' : '') + (e.who || (e.wa ? 'WhatsApp' : 'Mail')) + ')');
+  });
+  keep.forEach(e => { if (e.proof) { e.src += ' · ' + e.proof.join(', '); e.done = e.proof.some(p => /^Done/.test(p)); } });
+  return keep;
+}
+/* Strip triage words that leaked into a topic (e.g. "matchItemId D5 note Confirm"). */
+function siteText_(t) { return String(t || '').replace(/\bmatch\s*Item\s*Id\b\s*[A-Z]{0,4}-?\d{0,4}\s*(note\b)?\s*/gi, '').replace(/\s{2,}/g, ' ').trim(); }
 
 /* v7.77.77 Highlights data, worked out from the items on this device. Meeting rows and MoM points stay in Meetings. */
 const HL_ = {};
