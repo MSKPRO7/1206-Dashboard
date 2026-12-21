@@ -341,6 +341,7 @@ const VIEW_NEEDS = {
   hse: ['hse'],
   activities: ['baseline'],
   analytics: ['submittalMatrix'],
+  insights: ['baseline', 'control'], // 21a: driving path count, findings and clocks
   drawer: ['activities', 'gate', 'scheduleLookahead']
 };
 const TAB_LABEL = { activities: 'Work Record', manpower: 'Manpower', gate: 'Gate Pass', scheduleLookahead: 'Lookahead', scheduleSCurve: 'S-Curve', scheduleWbs: 'WBS', procQuotes: 'Quotations', procComply: 'Comply', deliverableTracker: 'Deliverables', trackerCurves: 'Submittal curves', letterLog: 'Letter Log', pettyCash: 'Petty Cash', registerIndex: 'Registers', baseline: 'Baseline Rev.2', control: 'Audit & Board', submittalMatrix: 'Submittal matrix', sheetIndex: 'Sheets', hse: 'HSE', pqd: 'Packages (PQD)' };
@@ -410,6 +411,7 @@ const TABS = [
   { id: 'interfaces', label: 'Interfaces', short: 'Interfaces', icon: 'git-merge' },
   { id: 'followups', label: 'Follow-ups', short: 'Tasks', icon: 'check-square' },
   { id: 'meetings', label: 'Meetings', short: 'Meetings', icon: 'calendar' },
+  { id: 'insights', label: 'Insights', short: 'Insights', icon: 'gauge', cmOnly: true }, // 21a: CM only, PMP learning
   { id: 'records', label: 'Letters & Logs', short: 'Logs', icon: 'folder-open' },
   { id: 'expenses', label: 'Expenses', short: 'Expenses', icon: 'wallet' },
   { id: 'control', label: 'Audit & Board', short: 'Audit', icon: 'landmark' },
@@ -791,6 +793,7 @@ function render() {
   else if (STATE.tab === 'control') root.innerHTML = viewControl();
   else if (STATE.tab === 'hse') root.innerHTML = viewHse();
   else if (STATE.tab === 'system') root.innerHTML = viewSystem();
+  else if (STATE.tab === 'insights') root.innerHTML = viewInsights(); // 21a
   else if (STATE.tab === 'analytics') { root.innerHTML = viewAnalytics(); loadChartJs().then(() => setTimeout(mountAnalyticsCharts, 30)).catch(e => toast(e.message, true)); }
   if (STATE.tab === 'engineering' && STATE.engSubTab === 'subs' && STATE.subCurve && (DB.trackerCurves || []).length) loadChartJs().then(() => setTimeout(mountTrackerChart, 30)).catch(() => {});
   const failed = failedLoads_();
@@ -6620,11 +6623,303 @@ async function runExport_(kind, mode) {
 }
 
 /* ============================================================================
+   21a INSIGHTS (CM only): PMP learning page built on live 1206 records
+   His words (21 Dec): a dedicated CM-only page between Meetings and System Monitor,
+   no change to any other page. Reads DB only (scheduleKpi, baseline, control, items,
+   procurement, qaqc, conflicts, activitiesMaster) and DB.pmpLearning (server sends it
+   to the CM only). Nothing here writes to the server.
+============================================================================ */
+const PMP_ST_ = () => STATE.pmp || (STATE.pmp = { date: '', idx: 0, fc: 0, fcShow: false, mc: 0, mcPick: -1, money: false });
+const PMP_STAGES_ = ['Initiating', 'Planning', 'Executing', 'Monitoring & Controlling', 'Closing'];
+const PMP_KA_INFO_ = {
+  Integration: { tab: 'followups', proc: ['Develop Project Charter', 'Develop Project Management Plan', 'Direct and Manage Project Work', 'Manage Project Knowledge', 'Monitor and Control Project Work', 'Perform Integrated Change Control', 'Close Project or Phase'],
+    tools: 'Change log, change control board, expert judgment, issue log, lessons learned register.', habit: 'Every Thursday, read the change and notice log before the client meeting: no change is done before it is approved.' },
+  Scope: { tab: 'engineering', proc: ['Plan Scope Management', 'Collect Requirements', 'Define Scope', 'Create WBS', 'Validate Scope', 'Control Scope'],
+    tools: 'Scope baseline = scope statement + WBS + WBS dictionary; requirements traceability matrix; variance analysis.', habit: 'Before site starts extra work, ask "which BOQ item or instruction covers this?" and raise a TQ or variation if none.' },
+  Schedule: { tab: 'schedule', proc: ['Plan Schedule Management', 'Define Activities', 'Sequence Activities', 'Estimate Activity Durations', 'Develop Schedule', 'Control Schedule'],
+    tools: 'Critical path method, float, fast-tracking, crashing, resource levelling, SPI = EV / PV, SV = EV - PV, PERT = (O + 4M + P) / 6.', habit: 'Read the driving-path list with Planning each Sunday and give every negative-float activity one owner and one date.' },
+  Cost: { tab: 'schedule', proc: ['Plan Cost Management', 'Estimate Costs', 'Determine Budget', 'Control Costs'],
+    tools: 'CPI = EV / AC, CV = EV - AC, EAC = BAC / CPI, ETC = EAC - AC, VAC = BAC - EAC, TCPI = (BAC - EV) / (BAC - AC).', habit: 'After each interim payment, ask QS for done vs certified vs paid and the reason for every cut item.' },
+  Quality: { tab: 'engineering', proc: ['Plan Quality Management', 'Manage Quality', 'Control Quality'],
+    tools: 'ITP, inspection, cause-and-effect (fishbone), Pareto, control charts, cost of quality, audits.', habit: 'Close every NCR with a root cause and a preventive step added to the ITP, not just a repaired item.' },
+  Resource: { tab: 'activities', proc: ['Plan Resource Management', 'Estimate Activity Resources', 'Acquire Resources', 'Develop Team', 'Manage Team', 'Control Resources'],
+    tools: 'RACI chart, resource histogram, resource levelling, Tuckman stages, conflict resolution modes.', habit: 'Compare the subcontractor\'s planned manpower and plant with the daily report every week, in numbers.' },
+  Communications: { tab: 'records', proc: ['Plan Communications Management', 'Manage Communications', 'Monitor Communications'],
+    tools: 'Communications management plan, channels = n(n-1)/2, push / pull / interactive communication.', habit: 'Keep a fixed day and owner for every contract report and letter reply period.' },
+  Risk: { tab: 'control', proc: ['Plan Risk Management', 'Identify Risks', 'Perform Qualitative Risk Analysis', 'Perform Quantitative Risk Analysis', 'Plan Risk Responses', 'Implement Risk Responses', 'Monitor Risks'],
+    tools: 'Risk register, probability and impact matrix, EMV = probability x impact, contingency and management reserves, triggers.', habit: 'Review the top 10 risks in the weekly internal meeting: owner, trigger, response, and whether it became an issue.' },
+  Procurement: { tab: 'procurement', proc: ['Plan Procurement Management', 'Conduct Procurements', 'Control Procurements'],
+    tools: 'Make-or-buy, statement of work, source selection criteria, contract types (FP, CR, T&M), claims administration.', habit: 'Tie each open purchase to the activity that needs it and chase the ones on the driving path first.' },
+  Stakeholder: { tab: 'meetings', proc: ['Identify Stakeholders', 'Plan Stakeholder Engagement', 'Manage Stakeholder Engagement', 'Monitor Stakeholder Engagement'],
+    tools: 'Stakeholder register, power/interest grid, engagement assessment matrix (unaware, resistant, neutral, supportive, leading).', habit: 'Before each client meeting, list what the Engineer and Employer owe us and the clause that sets each reply period.' }
+};
+const PMP_CARDS_ = [
+  ['EVM', 'SPI', 'SPI = EV / PV. Below 1 means behind plan, above 1 ahead.'],
+  ['EVM', 'CPI', 'CPI = EV / AC. Below 1 means over budget for the work done.'],
+  ['EVM', 'SV and CV', 'SV = EV - PV (schedule variance); CV = EV - AC (cost variance). Negative is bad for both.'],
+  ['EVM', 'EAC when the past CPI will continue', 'EAC = BAC / CPI.'],
+  ['EVM', 'EAC when the rest goes at the planned rate', 'EAC = AC + (BAC - EV).'],
+  ['EVM', 'EAC when both CPI and SPI drive the rest', 'EAC = AC + (BAC - EV) / (CPI x SPI).'],
+  ['EVM', 'ETC', 'ETC = EAC - AC: what the rest of the work is expected to cost.'],
+  ['EVM', 'VAC', 'VAC = BAC - EAC: the expected overrun (negative) or saving at the end.'],
+  ['EVM', 'TCPI to finish on budget', 'TCPI = (BAC - EV) / (BAC - AC). Above 1 means you must work better than so far.'],
+  ['EVM', 'TCPI to finish on a new EAC', 'TCPI = (BAC - EV) / (EAC - AC).'],
+  ['Schedule', 'PERT (beta) estimate', 'E = (O + 4M + P) / 6; standard deviation = (P - O) / 6.'],
+  ['Schedule', 'Triangular estimate', 'E = (O + M + P) / 3.'],
+  ['Schedule', 'Total float', 'Late start - early start (or late finish - early finish). Zero or negative float = critical.'],
+  ['Schedule', 'Free float', 'How long an activity can slip without delaying the early start of the next activity.'],
+  ['Schedule', 'Fast-tracking vs crashing', 'Fast-tracking runs activities in parallel (more risk, rework). Crashing adds resources (more cost). Both only on the critical path.'],
+  ['Schedule', 'Lag and lead', 'Lag = waiting time added after a predecessor (concrete curing). Lead = the successor starts early.'],
+  ['Comms', 'Communication channels', 'n(n - 1) / 2. Ten stakeholders = 45 channels.'],
+  ['Conflict', 'Collaborate / problem solve', 'Win-win: work through the cause together. The preferred mode on the exam.'],
+  ['Conflict', 'Compromise / reconcile', 'Each side gives up something. Lose-lose, but quick.'],
+  ['Conflict', 'Smooth / accommodate', 'Stress what you agree on, play down differences. Short-term only.'],
+  ['Conflict', 'Force / direct', 'Push one view. Win-lose; for emergencies or safety.'],
+  ['Conflict', 'Withdraw / avoid', 'Step back or postpone. Fine only to cool down or gather facts.'],
+  ['Contracts', 'Firm fixed price (FFP)', 'Seller carries the cost risk. Needs a well-defined scope. Lump-sum building contracts sit here.'],
+  ['Contracts', 'Fixed price incentive fee (FPIF)', 'Price ceiling plus a shared saving or overrun ratio above or below target cost.'],
+  ['Contracts', 'Fixed price with economic price adjustment (FP-EPA)', 'For long contracts: price moves with an agreed index (steel, fuel).'],
+  ['Contracts', 'Cost plus fixed fee (CPFF)', 'Buyer pays costs plus a fixed fee. Buyer carries the cost risk.'],
+  ['Contracts', 'Cost plus incentive / award fee', 'Fee depends on targets (CPIF) or on the buyer\'s judgment of performance (CPAF).'],
+  ['Contracts', 'Time and material (T&M)', 'Rate per hour or unit; good for small or unclear work; add a not-to-exceed limit.'],
+  ['Change', 'Integrated change control steps', 'Log the change, assess impact on all constraints, decide (CCB), update baselines and plans, tell stakeholders.'],
+  ['Change', 'Who approves a baseline change?', 'The change control board or sponsor as the plan says, never the PM alone and never by a verbal site instruction.'],
+  ['Claims', 'Claim vs change', 'A change is agreed; a claim is a disputed change the seller says is owed. Both follow the contract\'s clauses and time bars.'],
+  ['Claims', 'Time bar', 'A notice period in the contract. Miss it and the right to time or money can be lost, so notice first, detail later.'],
+  ['Claims', 'Contemporary records', 'Daily reports, photos, letters and programme updates made at the time. They carry the claim; later reconstructions are weak.'],
+  ['Claims', 'Concurrent delay', 'Employer and contractor delay at the same time. Usually time is given, money is argued; check the contract wording.'],
+  ['Risk', 'Contingency vs management reserve', 'Contingency reserve = known risks, inside the cost baseline. Management reserve = unknown risks, outside it, needs approval to use.'],
+  ['Risk', 'EMV', 'Expected monetary value = probability x impact. Threats negative, opportunities positive.'],
+  ['Risk', 'Secondary vs residual risk', 'Secondary = new risk caused by a response. Residual = what is left after the response.'],
+  ['Quality', 'Grade vs quality', 'Low grade can be fine; low quality (defects, not meeting requirements) is always a problem.'],
+  ['Quality', 'Rule of seven', 'Seven points in a row on one side of the mean in a control chart = check the process even inside the limits.']
+];
+const PMP_MC_ = [
+  { s: 'The Employer\'s representative asks on site to add a lighting point that is not on the IFC drawings. What do you do first?', o: ['Install it to keep the client happy', 'Assess the impact and route it through change control', 'Refuse the request', 'Ask the subcontractor to do it for free'], a: 1, w: 'Evaluate impact, then get a formal instruction or approved variation before doing the work. Doing it first is uncontrolled change.' },
+  { s: 'The driving path shows -43 days of float. The planner suggests overtime on every activity. What is the best first step?', o: ['Approve overtime everywhere', 'Analyse the critical path and pick the cheapest float gain', 'Ask the client for an EOT straight away', 'Re-baseline the programme'], a: 1, w: 'Compress only critical activities, choosing fast-tracking or crashing by cost and risk. Overtime on non-critical work buys nothing.' },
+  { s: 'A known risk (late steel delivery) happens and the planned contingency plan does not work. What do you use next?', o: ['A workaround', 'The fallback plan', 'Management reserve', 'Close the risk'], a: 1, w: 'The fallback plan is the planned second response when the contingency plan fails. A workaround is for an unplanned event.' },
+  { s: 'Two engineers argue about the method for the quay wall. Time allows a proper discussion. Which conflict mode do you use?', o: ['Force', 'Smooth', 'Collaborate / problem solve', 'Withdraw'], a: 2, w: 'Collaborating fixes the cause and gives a lasting answer. Force is for emergencies; smoothing and withdrawing only delay it.' },
+  { s: 'The Engineer has not answered a submittal inside the contract period. What does a PMP-minded CM do?', o: ['Wait for the next meeting', 'Go to the Employer directly', 'Send a reminder letter naming the clause and record the delay', 'Start the work without approval'], a: 2, w: 'Use the contract route and its reply periods, keep the record for a possible notice, and do not bypass the Engineer.' },
+  { s: 'The subcontractor is 3 weeks behind its programme. What comes first?', o: ['Replace the subcontractor', 'Escalate to the sponsor', 'Meet them, get a recovery programme and use the subcontract tools', 'Ignore it until the next month'], a: 2, w: 'Understand the cause and use the subcontract (programme, notices, damages) before escalating or terminating.' },
+  { s: 'An NCR has been open for 5 months. The item was repaired. Can you close it?', o: ['Yes, the item is fixed', 'Only with root cause and preventive action accepted by the consultant', 'Yes, if the client agrees verbally', 'No, NCRs stay open until handover'], a: 1, w: 'Closing needs corrective action on the cause and preventive action in the process, with the consultant\'s close-out.' },
+  { s: 'CPI is 0.90 and the team expects the same performance to continue. BAC is 9.0 M. What is the EAC?', o: ['8.1 M', '9.0 M', '9.9 M', '10.0 M'], a: 3, w: 'EAC = BAC / CPI = 9.0 / 0.90 = 10.0 M.' },
+  { s: 'You notice you missed a notice period by 2 days for an employer delay event. What now?', o: ['Hide it and claim later', 'Send the notice now, state the facts, and keep contemporary records', 'Drop the claim', 'Ask the planner to change the dates'], a: 1, w: 'Act honestly and at once: send the notice with the facts and keep the records. Whether a late notice still keeps the right depends on the contract wording and the law; changing dates is never acceptable.' },
+  { s: 'The monthly progress report under the contract is 6 weeks late. Which process failed?', o: ['Control Quality', 'Monitor Communications', 'Validate Scope', 'Close Project'], a: 1, w: 'Contract reports are planned communications; Monitor Communications checks they reach the right people on time.' }
+];
+const PMP_STRAT_TONE_ = { Avoid: 'bg-blue-500/15 text-blue-400 border-blue-500/30', Mitigate: 'bg-amber-500/15 text-amber-400 border-amber-500/30', Transfer: 'bg-purple-500/15 text-purple-400 border-purple-500/30', Accept: 'bg-slate-500/15 txt-muted border-slate-500/30', Escalate: 'bg-rose-500/15 text-rose-400 border-rose-500/30' };
+const PMP_RAG_TONE_ = { R: 'bg-rose-500/15 text-rose-400 border-rose-500/30', A: 'bg-amber-500/15 text-amber-400 border-amber-500/30', G: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30', '': 'card-sub txt-muted' };
+const PMP_RAG_WORD_ = { R: 'Red', A: 'Amber', G: 'Green', '': 'No data' };
+
+function pmpIso_(v) { const m = String(v == null ? '' : v).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : ''; }
+function pmpDaysTo_(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
+function pmpFindingsOpen_() { return ((DB.control && DB.control.findings) || []).filter(f => String(f.Status || '') === 'Open'); }
+function pmpClocksOverdue_() { return ((DB.control && DB.control.clocks) || []).filter(c => /overdue/i.test(String(c.Status || '')) && !/closed/i.test(String(c.Status || ''))); }
+
+/* Section 3: one live status per knowledge area, from records already on this device */
+function pmpAreaStatus_() {
+  const k = DB.scheduleKpi || {}, today = serverToday();
+  const has = x => x !== undefined && x !== null && x !== '';
+  const st = (rag, why) => ({ rag, why });
+  const out = {};
+  const items = (DB.items || []).filter(i => String(i.Status || '').toLowerCase() === 'open' && String(i.Type || '') !== 'Meeting');
+  const late = items.filter(i => { const d = pmpIso_(i.Due); return d && d < today; }).length;
+  out.Integration = st(late >= 15 ? 'R' : late >= 5 ? 'A' : 'G', `${late} open follow-ups past their due date`);
+  const conf = (DB.conflicts || []).filter(c => String(c.Status || '') !== 'Settled').length;
+  out.Scope = st(conf >= 5 ? 'R' : conf >= 1 ? 'A' : 'G', `${conf} open record conflicts (drawings, logs, letters)`);
+  if (has(k.DelayDays) || has(k.SPI_BL)) {
+    const dd = num(k.DelayDays), spi = has(k.SPI_Imp) ? num(k.SPI_Imp) : num(k.SPI_BL);
+    out.Schedule = st(dd > 30 || spi < 0.8 ? 'R' : dd > 0 || spi < 0.95 ? 'A' : 'G', `Forecast finish +${dd} days; SPI ${k.SPI_BL || '?'} vs Rev.2, ${k.SPI_Imp || '?'} vs impacted`);
+  } else out.Schedule = st('', 'No schedule KPIs yet');
+  if (num(k.WorkDoneAdv) > 0) {
+    const cr = num(k.CertifiedCum) / num(k.WorkDoneAdv), pr = num(k.CertifiedCum) ? num(k.PaidCum) / num(k.CertifiedCum) : 0;
+    out.Cost = st(cr < 0.8 ? 'R' : cr < 0.95 || pr < 0.9 ? 'A' : 'G', `${Math.round(cr * 100)}% of work done is certified, ${Math.round(pr * 100)}% of certified is paid`);
+  } else out.Cost = st('', 'No commercial KPIs on this device');
+  const qHigh = pmpFindingsOpen_().filter(f => /qa|qc/i.test(String(f.Discipline || '')) && /high/i.test(String(f.Severity || ''))).length;
+  const since = addDays(today, -30);
+  const qRet = (DB.qaqc || []).filter(r => pmpIso_(r.Date) >= since && /revise|reject|not approved/i.test(String(r.Status || ''))).length;
+  out.Quality = st(qHigh >= 1 ? 'R' : qRet >= 3 ? 'A' : 'G', `${qHigh} high QA/QC findings open; ${qRet} IR/test returns in 30 days`);
+  const behind = (DB.activitiesMaster || []).filter(a => /behind|no progress/i.test(String(a.An_Flag || ''))).length;
+  const subLate = items.filter(i => { const d = pmpIso_(i.Due); return d && d < today && /masirah|geo-?build|subcontract/i.test(String(i.Item || '') + ' ' + String(i.Owner || '') + ' ' + String(i.WaitingOn || '')); }).length;
+  out.Resource = st(behind + subLate >= 4 ? 'R' : behind + subLate >= 1 ? 'A' : 'G', `${behind} site activities behind or idle; ${subLate} late subcontractor follow-ups`);
+  const clocks = pmpClocksOverdue_();
+  const rep = clocks.filter(c => /^4\.21/.test(String(c.Clause || ''))).length;
+  const hasCtl = !!(DB.control && Array.isArray(DB.control.clocks));
+  out.Communications = hasCtl ? st(rep ? 'R' : clocks.length ? 'A' : 'G', `${rep} contract progress reports overdue; ${clocks.length} contract clocks overdue in all`) : st('', 'Loading contract clocks…');
+  const high = pmpFindingsOpen_().filter(f => /high/i.test(String(f.Severity || ''))).length;
+  out.Risk = DB.control ? st(high >= 10 ? 'R' : high >= 3 ? 'A' : 'G', `${high} high audit findings open`) : st('', 'Loading audit findings…');
+  const block = (DB.procurement || []).filter(p => /blocking|expedite/i.test(String(p.ActionBucket || '')) && !/done|closed/i.test(String(p.Status || ''))).length;
+  out.Procurement = st(block >= 5 ? 'R' : block >= 1 ? 'A' : 'G', `${block} purchases blocking or to expedite`);
+  const eng = clocks.filter(c => /engineer|employer/i.test(String(c.Owner || ''))).length;
+  out.Stakeholder = hasCtl ? st(eng >= 2 ? 'R' : eng >= 1 ? 'A' : 'G', `${eng} replies the Engineer or Employer owes past the contract period`) : st('', 'Loading contract clocks…');
+  return out;
+}
+
+/* Section 4: response strategy for a live risk or issue */
+function pmpPlaybookRows_() {
+  const today = serverToday(), rows = [];
+  pmpClocksOverdue_().sort((a, b) => num(a.DaysLeft) - num(b.DaysLeft)).slice(0, 4).forEach(c => {
+    const theirs = /engineer|employer/i.test(String(c.Owner || ''));
+    rows.push({ what: `Clause ${c.Clause}: ${c.Event}`, ref: c.EventRef || c.ClockID, kind: 'Issue', strat: theirs ? 'Escalate' : 'Avoid',
+      resp: theirs ? 'Reminder letter naming the clause; keep the record for time or cost.' : 'Issue it now so the breach stops and the record stays clean.',
+      owner: c.Owner || '—', src: 'Contract clock, ' + Math.abs(num(c.DaysLeft)) + ' days overdue' });
+  });
+  const sev = f => /high/i.test(f.Severity) ? 0 : /medium/i.test(f.Severity) ? 1 : 2;
+  pmpFindingsOpen_().sort((a, b) => sev(a) - sev(b) || String(a.Due || '9').localeCompare(String(b.Due || '9'))).slice(0, 10).forEach(f => {
+    const rule = String(f.Rule || ''), due = pmpIso_(f.Due), age = due ? pmpDaysTo_(due, today) : 0;
+    let strat = 'Mitigate', resp = 'Agree an action with the owner and a date; check it in the weekly meeting.';
+    if (/INSUR|BOND|GUARANTEE/i.test(rule)) { strat = 'Transfer'; resp = 'Keep the bond or insurance valid; the insurer or bank carries the loss.'; }
+    else if (/HSE/i.test(String(f.Discipline || ''))) { strat = 'Avoid'; resp = 'Stop the unsafe condition before work goes on.'; }
+    else if (age > 60) { strat = 'Escalate'; resp = 'Open more than 60 days past due: take it to the PD and the weekly client meeting.'; }
+    else if (/START_NOT_READY/.test(rule)) { strat = 'Mitigate'; resp = 'Expedite the missing approval and re-sequence so the start does not push the driving path.'; }
+    else if (/NCR/.test(rule)) { strat = 'Mitigate'; resp = 'Agree the close-out with QA/QC and the consultant: root cause plus preventive step.'; }
+    else if (!/high/i.test(String(f.Severity || '')) && (!due || due > addDays(today, 14))) { strat = 'Accept'; resp = 'Active acceptance: watch the trigger and keep a fallback ready.'; }
+    rows.push({ what: f.Title || f.Ref || rule, ref: f.Ref || f.FindingID, kind: due && due > today ? 'Risk' : 'Issue', strat, resp, owner: f.Discipline || '—', src: 'Audit finding, ' + (f.Severity || '') });
+  });
+  (DB.procurement || []).filter(p => /blocking/i.test(String(p.ActionBucket || '')) && !/done|closed/i.test(String(p.Status || ''))).slice(0, 3).forEach(p => {
+    rows.push({ what: String(p.Description || '').split('—')[0], ref: p.Ref, kind: 'Risk', strat: 'Mitigate', resp: 'Get an order date; line up an alternate source if it sits on the driving path.', owner: 'Procurement', src: 'Procurement, ' + (p.AgingDays || '?') + ' days old' });
+  });
+  return rows;
+}
+
+function pmpOpenArea_(name) {
+  const info = PMP_KA_INFO_[name];
+  if (!info) return;
+  const s = pmpAreaStatus_()[name] || { rag: '', why: '' };
+  openModal(name + ' Management', `
+    <div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold border ${PMP_RAG_TONE_[s.rag]}">${PMP_RAG_WORD_[s.rag]}</span><span class="text-xs">${esc(s.why)}</span></div>
+    <div><div class="text-[11px] font-bold uppercase tracking-wide txt-muted mb-1">Core processes (PMBOK 6)</div><ul class="text-xs list-disc pl-5 space-y-0.5">${info.proc.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>
+    <div><div class="text-[11px] font-bold uppercase tracking-wide txt-muted mb-1">Key tools and formulas</div><p class="text-xs">${esc(info.tools)}</p></div>
+    <div><div class="text-[11px] font-bold uppercase tracking-wide txt-muted mb-1">Live 1206 tie-in</div><p class="text-xs">${esc(s.why)}.</p>
+      <button onclick="closeModal();setTab('${info.tab}')" class="mt-2 btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>Open the records</button></div>
+    <div class="card-sub p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-blue-400 mb-1">One CM habit</div><p class="text-xs">${esc(info.habit)}</p></div>`);
+}
+function pmpPickDate_(d) { const P = PMP_ST_(); P.date = d; P.idx = 0; render(); }
+function pmpNextCard_(n) { const P = PMP_ST_(); P.idx = (P.idx + 1) % Math.max(1, n); render(); }
+function pmpFlash_(step) { const P = PMP_ST_(); if (step) { P.fc = (P.fc + step + PMP_CARDS_.length) % PMP_CARDS_.length; P.fcShow = false; } else P.fcShow = !P.fcShow; render(); }
+function pmpMcPick_(i) { const P = PMP_ST_(); if (P.mcPick < 0) P.mcPick = i; render(); }
+function pmpMcNext_() { const P = PMP_ST_(); P.mc = (P.mc + 1) % PMP_MC_.length; P.mcPick = -1; render(); }
+function pmpMoney_() { const P = PMP_ST_(); P.money = !P.money; render(); }
+
+function viewInsights() {
+  if (!ME || ME.role !== 'CM') return `<div class="card p-6 text-center text-xs txt-muted">This page is shown to the Construction Manager only.</div>`;
+  const P = PMP_ST_(), k = DB.scheduleKpi || {}, today = serverToday();
+  const head = (n, t, sub) => `<div class="flex items-baseline gap-2"><span class="text-[11px] font-extrabold text-blue-400">${n}</span><h2 class="font-extrabold text-sm lg:text-base">${t}</h2></div>${sub ? `<p class="text-[11px] txt-muted">${sub}</p>` : ''}`;
+
+  /* ---- 1. lifecycle + EVM ---- */
+  const start = pmpIso_(k.BLStart) || '2026-03-11', finish = pmpIso_(k.BLFinish) || '2027-11-11', mob = addDays(start, 61);
+  const elapsed = Math.max(0, Math.min(100, Math.round(pmpDaysTo_(start, today) / Math.max(1, pmpDaysTo_(start, finish)) * 100)));
+  const impStale = /yes/i.test(String(k.ImpactedProgrammeStale || ''));
+  const toEnd = pmpDaysTo_(today, finish);
+  const stage = s => s === 'Initiating' ? (today >= start ? ['done', 'Contract signed, commencement ' + start] : ['active', 'Before commencement'])
+    : s === 'Planning' ? ['active', impStale ? 'Re-planning: impacted programme ' + (k.ImpactedDataDate || '') + ' is older than 30 days' : 'Rolling-wave updates to Rev.2']
+    : s === 'Executing' ? (today >= mob ? ['active', 'Site works since mobilization ended ' + mob] : ['next', 'Mobilization to ' + mob])
+    : s === 'Monitoring & Controlling' ? ['active', 'Weekly WPR, SPI ' + (k.SPI_BL || '?') + ', forecast +' + (k.DelayDays || '0') + ' days']
+    : (toEnd <= 60 ? ['active', 'Completion ' + finish] : ['next', toEnd + ' days to contract completion ' + finish]);
+  const stTone = { done: 'border-emerald-500/40 text-emerald-400', active: 'border-blue-500 bg-blue-500/15 text-blue-400', next: 'card-sub txt-muted' };
+  const life = `<div class="grid grid-cols-2 md:grid-cols-5 gap-2">${PMP_STAGES_.map((s, i) => { const [m, note] = stage(s); return `<div class="rounded-xl border p-2.5 ${stTone[m]}">
+      <div class="text-[10px] font-bold uppercase tracking-wide">${i + 1}. ${m === 'done' ? 'Done' : m === 'active' ? 'Active' : 'Upcoming'}</div>
+      <div class="text-xs font-extrabold">${esc(s)}</div><div class="text-[10px] txt-muted leading-snug mt-0.5">${esc(note)}</div></div>`; }).join('')}</div>
+    <div class="text-[11px] txt-muted">Contract time elapsed <b>${esc(k.TimeElapsedPct || elapsed)}%</b> · commencement ${esc(start)} · 2 months mobilization · completion ${esc(finish)} · forecast ${esc(k.ForecastFinish || '—')}</div>`;
+  const bac = num(k.ContractValue), act = num(k.ActualPct), plan = num(k.PlanBLPct), planImp = num(k.PlanImpPct);
+  const ev = bac * act / 100, pv = bac * plan / 100;
+  const wd = num(k.WorkDoneAdv), cert = num(k.CertifiedCum), paid = num(k.PaidCum);
+  const bands = Array.isArray(DB.baseline) && DB.baseline.length ? blBands_(DB.baseline) : null;
+  const drive = bands ? DB.baseline.filter(a => bands.band(a) === 'Driving path').length : null;
+  const omr = v => P.money ? fmtOmr(v) : '•••';
+  const tile = (label, value, sub, tone) => `<div class="card-sub p-3"><div class="text-[10px] uppercase tracking-wide txt-muted">${label}</div><div class="text-lg font-extrabold ${tone || ''}">${value}</div><div class="text-[10px] txt-muted leading-snug">${sub}</div></div>`;
+  const spiTone = x => x >= 0.95 ? 'text-emerald-400' : x >= 0.8 ? 'text-amber-400' : 'text-rose-400';
+  const evm = `<div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
+    ${tile('SPI (Rev.2)', esc(k.SPI_BL || '—'), 'SPI = EV / PV. Below 1 = behind the baseline.', spiTone(num(k.SPI_BL)))}
+    ${tile('SPI (impacted)', esc(k.SPI_Imp || '—'), 'Against the impacted EOT2 programme (' + esc(planImp) + '% planned).', spiTone(num(k.SPI_Imp)))}
+    ${tile('SV', (act - plan).toFixed(1) + ' pts', 'SV = EV - PV: ' + omr(ev - pv) + '. Negative = less work than planned.', act - plan < 0 ? 'text-rose-400' : 'text-emerald-400')}
+    ${tile('Days behind', '+' + esc(k.DelayDays || '0') + ' d', 'Forecast finish minus contract completion (time, not money).', num(k.DelayDays) > 0 ? 'text-rose-400' : 'text-emerald-400')}
+    ${tile('Done · Certified · Paid', P.money ? `${Math.round(wd ? cert / wd * 100 : 0)}% · ${Math.round(wd ? paid / wd * 100 : 0)}%` : '•••', P.money ? `${fmtOmr(wd)} done, ${fmtOmr(cert)} certified, ${fmtOmr(paid)} paid. Cash flow, not CPI.` : 'Tap Show figures. Certified share of work done.', '')}
+    ${tile('Driving path', drive == null ? '…' : String(drive), drive == null ? 'Loading the baseline…' : 'Activities within ' + BL_DRIVE_DAYS_ + ' days of the most negative float' + (bands && bands.min != null ? ' (' + bands.min + ' d)' : '') + '.', drive ? 'text-rose-400' : '')}
+  </div>
+  <p class="text-[11px] txt-muted">EV = actual % × BAC; PV = planned % × BAC (BAC ${omr(bac)}). CPI = EV / AC needs actual cost, which the records do not hold, so it is not shown.</p>`;
+
+  /* ---- 2. coaching cards ---- */
+  const rows = Array.isArray(DB.pmpLearning) ? DB.pmpLearning : [];
+  const dates = [...new Set(rows.map(r => pmpIso_(r.Date)).filter(Boolean))].sort().reverse();
+  const date = dates.includes(P.date) ? P.date : (dates[0] || '');
+  const dayRows = rows.filter(r => pmpIso_(r.Date) === date);
+  const c = dayRows.length ? dayRows[P.idx % dayRows.length] : null;
+  const blk = (label, text, tone) => text ? `<div><div class="text-[10px] font-bold uppercase tracking-wide ${tone || 'txt-muted'} mb-0.5">${label}</div><p class="text-xs leading-relaxed">${esc(text)}</p></div>` : '';
+  const coach = !rows.length ? `<div class="card-sub p-4 text-xs txt-muted">The first cards come with the 06:00 check (Saturday to Thursday). They are built from the live clocks, schedule, findings and procurement.</div>` : `
+    <div class="flex flex-wrap items-center gap-2">
+      <select onchange="pmpPickDate_(this.value)" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold card-sub outline-none">${dates.map(d => `<option value="${esc(d)}" ${d === date ? 'selected' : ''}>${d === today ? 'Today · ' : ''}${esc(d)}</option>`).join('')}</select>
+      <span class="text-[11px] txt-muted">Card ${dayRows.length ? (P.idx % dayRows.length) + 1 : 0} of ${dayRows.length}</span>
+      ${dayRows.length > 1 ? `<button onclick="pmpNextCard_(${dayRows.length})" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Show another</button>` : ''}
+    </div>
+    ${c ? `<div class="card-sub p-4 space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-2"><div class="text-sm font-extrabold">${esc(c.Title)}</div>${c.KeyTerm ? `<span class="px-2 py-0.5 rounded-lg text-[11px] font-bold border border-blue-500/40 text-blue-400">${esc(c.KeyTerm)}</span>` : ''}</div>
+      ${blk('Live situation', c.Situation, 'text-rose-400')}${c.Source ? `<div class="text-[10px] txt-muted -mt-2">${esc(c.Source)}</div>` : ''}
+      <div><div class="text-[10px] font-bold uppercase tracking-wide txt-muted mb-1">PMBOK mapping</div><div class="flex flex-wrap gap-1.5 text-[11px]">
+        <span class="px-2 py-0.5 rounded-lg card-sub">Process group: <b>${esc(c.ProcessGroup)}</b></span><span class="px-2 py-0.5 rounded-lg card-sub">Knowledge area: <b>${esc(c.KnowledgeArea)}</b></span><span class="px-2 py-0.5 rounded-lg card-sub">7th ed. domain: <b>${esc(c.Domain7e)}</b></span></div></div>
+      ${blk('What PMP says', c.WhatPmpSays, 'text-blue-400')}
+      ${blk('What a PMP-minded CM does next', c.CmNextSteps, 'text-emerald-400')}
+      ${blk('Exam / mindset trap', c.PmpTrap, 'text-amber-400')}
+    </div>` : ''}`;
+
+  /* ---- 3. knowledge areas ---- */
+  const stAll = pmpAreaStatus_();
+  const grid = `<div class="grid grid-cols-2 md:grid-cols-5 gap-2">${Object.keys(PMP_KA_INFO_).map(n => { const s = stAll[n] || { rag: '', why: '' }; return `<button onclick="pmpOpenArea_('${n}')" class="text-left card-sub p-3 hover:border-blue-500 space-y-1">
+      <div class="flex items-center justify-between gap-1"><span class="text-xs font-extrabold">${esc(n)}</span><span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${PMP_RAG_TONE_[s.rag]}">${PMP_RAG_WORD_[s.rag]}</span></div>
+      <div class="text-[10px] txt-muted leading-snug">${esc(s.why)}</div></button>`; }).join('')}</div>`;
+
+  /* ---- 4. playbook ---- */
+  const pb = pmpPlaybookRows_();
+  const play = `${pb.length ? `<div class="space-y-1.5">${pb.map(r => `<div class="card-sub p-2.5 text-xs flex flex-col md:flex-row md:items-center gap-1.5 md:gap-3">
+      <div class="md:w-5/12"><div class="font-semibold leading-snug">${esc(String(r.what).slice(0, 120))}</div><div class="text-[10px] txt-muted"><span class="font-mono">${esc(r.ref)}</span> · ${esc(r.src)}</div></div>
+      <div class="flex items-center gap-1.5 md:w-2/12"><span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold card-sub">${r.kind}</span><span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${PMP_STRAT_TONE_[r.strat]}">${r.strat}</span></div>
+      <div class="md:w-4/12 leading-snug">${esc(r.resp)}</div><div class="md:w-1/12 text-[11px] txt-muted">${esc(r.owner)}</div></div>`).join('')}</div>` : `<div class="card-sub p-3 text-xs txt-muted">${DB.control ? 'No open high findings or overdue clocks.' : 'Loading audit findings and clocks…'}</div>`}
+    <div class="grid md:grid-cols-3 gap-2 text-xs">
+      <div class="card-sub p-3"><div class="font-extrabold text-blue-400">Contingency plan</div><p class="mt-1 leading-snug">Planned response to a known risk, used when its trigger happens. Paid from the contingency reserve inside the cost baseline.</p></div>
+      <div class="card-sub p-3"><div class="font-extrabold text-amber-400">Fallback plan</div><p class="mt-1 leading-snug">The planned second response, used when the contingency plan fails or is not enough.</p></div>
+      <div class="card-sub p-3"><div class="font-extrabold text-rose-400">Workaround</div><p class="mt-1 leading-snug">An unplanned response to a risk nobody planned for, or one that became an issue. Log it, then add the risk to the register.</p></div>
+    </div>
+    <p class="text-[11px] txt-muted">Strategies for threats: Avoid, Mitigate, Transfer, Accept, Escalate (outside the project's authority). A risk that has happened is an issue: it moves to the issue log.</p>`;
+
+  /* ---- 5. drill ---- */
+  const fc = PMP_CARDS_[P.fc % PMP_CARDS_.length], mc = PMP_MC_[P.mc % PMP_MC_.length];
+  const drill = `<div class="grid md:grid-cols-2 gap-3">
+    <div class="card-sub p-4 space-y-3">
+      <div class="flex items-center justify-between"><span class="text-[11px] font-bold uppercase tracking-wide txt-muted">Flashcard ${P.fc % PMP_CARDS_.length + 1} of ${PMP_CARDS_.length} · ${esc(fc[0])}</span></div>
+      <button onclick="pmpFlash_(0)" class="w-full text-left rounded-xl border bdr p-4 min-h-[110px]">
+        <div class="text-sm font-extrabold">${esc(fc[1])}</div>
+        ${P.fcShow ? `<div class="text-xs mt-2 text-emerald-400 leading-relaxed">${esc(fc[2])}</div>` : `<div class="text-[11px] mt-2 txt-muted">Tap to show the answer</div>`}
+      </button>
+      <div class="flex gap-2"><button onclick="pmpFlash_(-1)" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>Back</button>
+        <button onclick="pmpFlash_(1)" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1">Next card<i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button></div>
+    </div>
+    <div class="card-sub p-4 space-y-2">
+      <div class="text-[11px] font-bold uppercase tracking-wide txt-muted">PMP mindset check ${P.mc % PMP_MC_.length + 1} of ${PMP_MC_.length}</div>
+      <p class="text-xs font-semibold leading-relaxed">${esc(mc.s)}</p>
+      <div class="space-y-1.5">${mc.o.map((o, i) => { const picked = P.mcPick >= 0; const tone = !picked ? 'card-sub hover:border-blue-500' : i === mc.a ? 'border-emerald-500 bg-emerald-500/15 text-emerald-400' : i === P.mcPick ? 'border-rose-500 bg-rose-500/15 text-rose-400' : 'card-sub txt-muted'; return `<button onclick="pmpMcPick_(${i})" class="w-full text-left rounded-xl border px-3 py-2 text-xs ${tone}">${String.fromCharCode(65 + i)}. ${esc(o)}</button>`; }).join('')}</div>
+      ${P.mcPick >= 0 ? `<div class="text-xs leading-relaxed"><b class="${P.mcPick === mc.a ? 'text-emerald-400' : 'text-rose-400'}">${P.mcPick === mc.a ? 'Right.' : 'Not quite. The answer is ' + String.fromCharCode(65 + mc.a) + '.'}</b> ${esc(mc.w)}</div>` : ''}
+      <button onclick="pmpMcNext_()" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1">Next question<i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button>
+    </div></div>`;
+
+  return `<div class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div><h1 class="text-xl lg:text-2xl font-extrabold flex items-center gap-2"><i data-lucide="gauge" class="w-5 h-5 text-blue-400"></i>Insights</h1>
+        <p class="text-xs txt-muted">PMP learning on Project 1206's own records · data date ${esc(k.ReportingDate || '—')}</p></div>
+      <button onclick="pmpMoney_()" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1.5"><i data-lucide="${P.money ? 'lock' : 'unlock'}" class="w-3.5 h-3.5"></i>${P.money ? 'Hide figures' : 'Show figures'}</button>
+    </div>
+    <div class="card p-4 space-y-3">${head('1', 'Project lifecycle and earned value', 'Where 1206 stands in the five process groups, with live schedule and payment figures.')}${life}${evm}</div>
+    <div class="card p-4 space-y-3">${head('2', 'Live 1206 coaching', 'Each morning: 2 to 3 real situations mapped to PMBOK, with the next step a PMP-minded CM takes.')}${coach}</div>
+    <div class="card p-4 space-y-3">${head('3', 'The 10 knowledge areas', 'Status from the records on this device. Tap an area for its processes, formulas and one habit.')}${grid}</div>
+    <div class="card p-4 space-y-3">${head('4', 'Contingency and risk playbook', 'Open high findings and overdue clocks, each with a PMP response strategy.')}${play}</div>
+    <div class="card p-4 space-y-3">${head('5', 'Flashcards and mindset drill', 'Formulas, conflict modes, contract types, change control and construction claims.')}${drill}</div>
+  </div>`;
+}
+
+/* ============================================================================
    v7.14 NAV GROUPS, CHASE LIST, BULK TRIAGE, MORE CHARTS AND EXPORTS
 ============================================================================ */
 /* Bottom bar: five groups. The tabs of the open group show as chips at the top of the page. */
 const NAV_GROUPS_ = [
-  { id: 'me', label: 'My Day', short: 'My Day', icon: 'list-checks', tabs: ['myday', 'followups', 'meetings', 'system'] },
+  { id: 'me', label: 'My Day', short: 'My Day', icon: 'list-checks', tabs: ['myday', 'followups', 'meetings', 'insights', 'system'] },
   { id: 'site', label: 'Site', short: 'Site', icon: 'layout-dashboard', tabs: ['today', 'activities', 'hse'] },
   { id: 'plan', label: 'Plan', short: 'Plan', icon: 'calendar-clock', tabs: ['schedule', 'analytics'] },
   { id: 'docs', label: 'Documents', short: 'Docs', icon: 'folder-open', tabs: ['engineering', 'records', 'interfaces'] },

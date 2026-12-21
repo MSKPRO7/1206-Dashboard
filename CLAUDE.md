@@ -27,3 +27,6 @@
 
 ## v7.77.7 XER update (19 Dec 2026)
 - Schedule > Baseline shows blUpdateStrip_(baselineMeta.update): programme update file, data date, actual vs planned progress (Rev.2 WT% weights), variance, forecast finish vs Rev.2 finish. Data from Script Property BASELINE_UPDATE_META (server XerUpdateV7777.js).
+
+## v8.0.0 BUILD 2026-12-21a: Insights (21 Dec 2026, his request, version unchanged)
+- New CM-only tab `insights` (TABS cmOnly, in the My Day group between Meetings and System Monitor; VIEW_NEEDS baseline + control). `viewInsights()`: 5 sections (lifecycle + EVM strip from scheduleKpi/baseline, coaching cards from `DB.pmpLearning`, 10 knowledge areas with client-side RAG and a learning modal, risk playbook from control findings/clocks/procurement, flashcards + mindset checks). Reads DB only, writes nothing; no other page changed. OMR figures hidden until "Show figures".
