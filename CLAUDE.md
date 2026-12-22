@@ -11,7 +11,7 @@
 4. **Microsoft To Do & Zapier Permanently Dropped:** Do not add To Do/Zapier nodes, warnings, or setup prompts.
 5. **MailTagger & `Mail_Tag_Rules`:** Never overwrite `Mail_Tag_Rules` (deterministic rules `Quotations` and `Subcontractors` only; do not add `Action` or `Follow up`).
 6. **Strict CM Privacy:** `Inbox_Feed`, `Day_Log`, `Daily_Brief` (CM), `PrivateToCM = TRUE` rows, `CollaNote` items, and `System Monitor` are strictly CM-only. Never copy `Inbox_Feed` text onto non-private team items.
-7. **Version Parity:** Keep `APP_VERSION_` (`AuthV7.js`), `SETUP_VERSION_` (`Code.js`), `PAGE_VERSION` (`index.html`), and `VERSION` (`sw.js`) synced. Do not touch `.github/workflows/` deploy files. Do not add `mahmood.sami7@gmail.com`.
+7. **Version Parity:** Keep `APP_VERSION_` (`AuthV7.js`), `SETUP_VERSION_` (`Code.js`), `PAGE_VERSION` (`index.html`), and `VERSION` (`sw.js`) synced. Do not touch `.github/workflows/` deploy files. Do not add the CM's personal Gmail address to Users.
 ## v7.77.7 round 5 (19 Dec 2026, version unchanged)
 - Eng/QA > Submittal Clock is the action place: green box when another deliverable of the same family is approved (or sent again) for the same item (subSuggest_: title words, numbers must match, alternate-N ignored); CM buttons "Yes, closed by it" / "Not the same" (linkSubmittal). Make task on every card (taskBtn_/openMakeTask_, SourceRef = number; shows "Task X open" instead when one exists).
 - Schedule > Baseline: new default window "Next 4 weeks" = lookahead and hold points in one list; Not ready cards show the note and Make task.
@@ -30,3 +30,6 @@
 
 ## v8.0.0 BUILD 2026-12-21a: Insights (21 Dec 2026, his request, version unchanged)
 - New CM-only tab `insights` (TABS cmOnly, in the My Day group between Meetings and System Monitor; VIEW_NEEDS baseline + control). `viewInsights()`: 5 sections (lifecycle + EVM strip from scheduleKpi/baseline, coaching cards from `DB.pmpLearning`, 10 knowledge areas with client-side RAG and a learning modal, risk playbook from control findings/clocks/procurement, flashcards + mindset checks). Reads DB only, writes nothing; no other page changed. OMR figures hidden until "Show figures".
+
+## 22 Dec 2026 (deep audit, page unchanged)
+- firebase.json ignores `**/*.md`, so CLAUDE.md and README.md are no longer served from muttrah-1206.web.app. This repo is public: keep personal addresses, sheet IDs, URLs and keys out of every file.
