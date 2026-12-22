@@ -33,3 +33,8 @@
 
 ## 22 Dec 2026 (deep audit, page unchanged)
 - firebase.json ignores `**/*.md`, so CLAUDE.md and README.md are no longer served from muttrah-1206.web.app. This repo is public: keep personal addresses, sheet IDs, URLs and keys out of every file.
+
+## 22 Dec 2026 BUILD 2026-12-22b (second audit)
+- `?api=` link no longer swaps a saved server silently: it asks first and clears the cached sign-in config.
+- onclick values built with `esc(JSON.stringify(v))` (the old `&quot;` replace left `&` unescaped).
+- firebase.json adds X-Content-Type-Options nosniff and Referrer-Policy for every file.
