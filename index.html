@@ -2904,7 +2904,7 @@ function viewFollowups() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-extrabold">Tasks & Follow-ups</h1>
-        <p class="text-xs txt-muted">${ME && !can('VIEW_CM_PRIVATE_INBOX') ? 'The items you are part of: yours, waiting on you, or added by you. ' : ''}Changes are saved on this device first and sent to the Sheet. Done needs a proof note or photo.</p>
+        <p class="text-xs txt-muted">${ME && !can('VIEW_CM_PRIVATE_INBOX') ? 'The items you are part of: yours, waiting on you, or added by you. ' : ''}Changes are saved on this device first and sent to the Sheet. ${isCmUser_() ? 'Proof is optional for you; without it the task shows "Closed by CM, no proof".' : 'Done needs a proof note or photo.'}</p>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">${exportBtns_('tasks')}
       ${canEdit() ? `<button onclick="openQuickAdd('followup')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
@@ -4307,13 +4307,14 @@ function canEdit() { return !ME || can('EDIT_TASKS'); }
 function openDoneModal(id) {
   const row = findRow('Items', id);
   if (!row) return;
-  openModal(`Done with proof · ${id}`, `
+  const cm = isCmUser_(); // 23g (his words "done also should be allowed for me to close without evidence"): proof is optional for the CM
+  openModal(`${cm ? 'Done' : 'Done with proof'} · ${id}`, `
     <div class="text-xs font-medium">${esc(row.Item)}</div>
-    <div><label class="text-xs font-semibold">Proof note</label><textarea id="dnNote" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Letter AHT-xxx issued 14 Dec">${esc(row.Evidence || '')}</textarea></div>
+    <div><label class="text-xs font-semibold">Proof note${cm ? ' (optional)' : ''}</label><textarea id="dnNote" rows="2" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Letter AHT-xxx issued 14 Dec">${esc(row.Evidence || '')}</textarea></div>
     <div><label class="text-xs font-semibold flex items-center gap-1.5"><i data-lucide="camera" class="w-3.5 h-3.5"></i>Photo (optional)</label>
       <input id="dnPhoto" type="file" accept="image/*" onchange="previewProof(this)" class="w-full mt-1 text-xs" /></div>
     <img id="dnPrev" alt="Proof photo" class="hidden w-full max-h-56 object-contain rounded-xl" />
-    <p class="text-[11px] txt-muted">A note or a photo is needed. The photo is made smaller on this device and kept here until it is sent.</p>
+    <p class="text-[11px] txt-muted">${cm ? 'With no note or photo, the task is recorded as "Closed by CM, no proof".' : 'A note or a photo is needed.'} The photo is made smaller on this device and kept here until it is sent.</p>
     <button onclick="submitDone('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Mark Done</button>
   `);
 }
@@ -4401,7 +4402,7 @@ async function compressPhoto(file) {
 async function submitDone(id) {
   const note = (document.getElementById('dnNote').value || '').trim();
   const file = (document.getElementById('dnPhoto').files || [])[0];
-  if (!note && !file) return toast('Add a proof note or a photo first.', true);
+  if (!note && !file && !isCmUser_()) return toast('Add a proof note or a photo first.', true);
   const row = findRow('Items', id) || {};
   // v7.77.77: a note like "i asked jahid to send" is not done yet: offer Ask to act instead
   if (isCmUser_() && !file && ASK_NOTE_RE_.test(note) && !STATE.doneAnyway) {
@@ -4424,8 +4425,10 @@ async function submitDone(id) {
       LastUpdate: `[${fmtShort_(todayIso())}] ${(ME && ME.name || '').split(' ')[0]} reported done: ${note || 'photo'}` }, evidenceId);
     return toast(`${id} sent back to the CM to confirm`);
   }
-  queueOp('Items', id, 'update', { Status: 'Done', Evidence: note || 'Photo proof', EvidenceDate: todayIso() }, evidenceId);
-  toast(`${id} marked Done`);
+  // 23g: the CM may close with no proof; the row says so, so the history stays honest
+  const noProof = !note && !file;
+  queueOp('Items', id, 'update', { Status: 'Done', Evidence: noProof ? `Closed by CM, no proof (${fmtShort_(todayIso())})` : (note || 'Photo proof'), EvidenceDate: todayIso() }, evidenceId);
+  toast(noProof ? `${id} closed, no proof recorded` : `${id} marked Done`);
 }
 /* ---------- v7.18 meeting points: next step, report closed, close with the MoM, carry ---------- */
 function openNextStep_(id) {
