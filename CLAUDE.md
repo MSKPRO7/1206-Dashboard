@@ -38,3 +38,6 @@
 - `?api=` link no longer swaps a saved server silently: it asks first and clears the cached sign-in config.
 - onclick values built with `esc(JSON.stringify(v))` (the old `&quot;` replace left `&` unescaped).
 - firebase.json adds X-Content-Type-Options nosniff and Referrer-Policy for every file.
+
+## 23 Dec 2026 BUILD 2026-12-23c: To review Done (his words "why no option here if its completed" / "Add Done button", version unchanged)
+- CM-only Done button on To review message cards (`reviewDone_` / `submitReviewDone_`): the row closes as Promoted DONE through `doneInbox` (kept as a record, not dismissed). When the row matches an open task, a choice: "Done, close <ID> too" (outbox Status Done, Evidence "Done: Mail from <sender>, <time> (<row ID>)", never the message text) or "Done, this message only". Findings on the card are set Dismissed with the note "Done with the message". Verified/Conflict still only rate a finding.

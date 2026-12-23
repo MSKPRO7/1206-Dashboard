@@ -4872,7 +4872,7 @@ function textNoLinks(t) {
    stays CM-only). */
 function inboxState_(x) {
   const p = String(x.Promoted || '').toUpperCase();
-  if (p === 'TRUE' || p === 'DISMISSED' || p === 'LINKED') return 'closed';
+  if (p === 'TRUE' || p === 'DISMISSED' || p === 'LINKED' || p === 'DONE') return 'closed';
   return x.Triage === 'Hide' ? 'hidden' : (x.Triage === 'Important' ? 'important' : (x.Triage ? 'info' : 'new'));
 }
 function inboxSrc_(x) { const s = String(x.Source || x.ID); return /^MAIL|mail/i.test(s) ? 'mail' : (/^WA|whatsapp/i.test(s) ? 'wa' : 'note'); }
@@ -5572,6 +5572,7 @@ function reviewCard_(c, more) {
     <div class="flex flex-wrap gap-1.5">
       ${canEdit() ? btn('Make task', 'openAssign_(this.dataset.k)', 'bg-blue-600 hover:bg-blue-500 text-white') : ''}
       ${cm && item ? btn('Add to ' + esc(item.ID), `linkReview_(this.dataset.k,'${esc(item.ID)}')`, 'bg-emerald-600/20 text-emerald-400') : ''}
+      ${cm && x ? btn('Done', 'reviewDone_(this.dataset.k)', 'bg-emerald-600 hover:bg-emerald-500 text-white') : ''}
       ${cm && x ? btn('Link', 'linkInboxAsk_(this.dataset.k.slice(2))') : ''}
       ${cm && canVerify && c.finds.length ? btn('Verified', "reviewVerdict_(this.dataset.k,'Verified')") + btn('Conflict', "reviewVerdict_(this.dataset.k,'Conflict')") : ''}
       ${cm && x ? (st === 'important' ? btn('Not important', "triageInboxRows_([this.dataset.k.slice(2)],'Info')") : btn('Important', "triageInboxRows_([this.dataset.k.slice(2)],'Important')")) : ''}
@@ -5678,6 +5679,46 @@ function reviewDismiss_(k) {
   const keys = c.finds.map(f => f.Key).filter(Boolean);
   if (c.row) dismissInboxItem(c.row.ID);
   if (keys.length) reviewVerdictKeys_(keys, 'Dismissed', 'Dismissed with the message');
+}
+/* 23 Dec (his words "why no option here if its completed" / "Add Done button"): the work in this
+   message is already finished. The row closes as Done (kept as the record, not dismissed); when it
+   matches an open task, he picks whether that task closes too, with this message as its proof.
+   The proof names the sender, time and row only, never the message text (CM privacy). */
+function reviewDoneProof_(x) {
+  const kind = inboxSrc_(x) === 'mail' ? 'Mail' : (inboxSrc_(x) === 'wa' ? 'WhatsApp' : 'Note');
+  return [kind + (personName_(x.Party) ? ' from ' + personName_(x.Party) : ''), String(x.Date || '').slice(0, 16)].filter(Boolean).join(', ') + ' (' + x.ID + ')';
+}
+function reviewDone_(k) {
+  const c = reviewCardByKey_(k);
+  if (!c || !c.row) return;
+  const x = c.row;
+  const item = x.MatchItemID ? (DB.items || []).find(i => String(i.ID) === String(x.MatchItemID) && isOpenItem(i)) : null;
+  if (!item) return submitReviewDone_(k, '');
+  openModal('Done · ' + item.ID + '?', `
+    <div class="text-xs">This message matches <span class="font-semibold">${esc(item.ID)}</span>: ${esc(cleanIds_(item.Item).slice(0, 160))}</div>
+    <div class="text-[11px] txt-muted">Proof: ${esc(reviewDoneProof_(x))}</div>
+    <button data-k="${esc(k)}" onclick="submitReviewDone_(this.dataset.k,'${esc(item.ID)}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Done, close ${esc(item.ID)} too</button>
+    <button data-k="${esc(k)}" onclick="submitReviewDone_(this.dataset.k,'')" class="w-full py-2.5 rounded-xl card-sub font-semibold text-xs">Done, this message only</button>`);
+}
+async function submitReviewDone_(k, itemId) {
+  closeModal();
+  const c = reviewCardByKey_(k);
+  if (!c || !c.row) return;
+  const x = c.row, proof = reviewDoneProof_(x);
+  const keys = c.finds.map(f => f.Key).filter(Boolean);
+  const was = { p: x.Promoted, l: x.LinkedItemID };
+  x.Promoted = 'DONE'; if (itemId) x.LinkedItemID = itemId; saveCache(); render();
+  try {
+    const res = await apiPost('doneInbox', { id: x.ID, itemId });
+    if (Array.isArray(res.inbox)) DB.inbox = res.inbox;
+    saveCache(); render();
+  } catch (e) {
+    x.Promoted = was.p; x.LinkedItemID = was.l; saveCache(); render();
+    return toast((/Unsupported action/i.test(e.message) ? 'This needs the server update. ' : 'Not saved: ') + e.message, true);
+  }
+  if (itemId) queueOp('Items', itemId, 'update', { Status: 'Done', Evidence: 'Done: ' + proof, EvidenceDate: todayIso() });
+  if (keys.length) await reviewVerdictKeys_(keys, 'Dismissed', 'Done with the message');
+  toast(itemId ? 'Done. ' + itemId + ' closed too' : 'Done');
 }
 function linkReview_(k, itemId) {
   const c = reviewCardByKey_(k);
