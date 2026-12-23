@@ -3265,7 +3265,6 @@ const mtgKind_ = t => (MTG_KINDS_.find(k => k.re.test(String(t || ''))) || { kin
 const MARINE_RE_ = /\b(masirah|mitms|al tasnim|tasnim|quay|marine|block|blocks|dredg\w*|disposal|rock|scour|diving|seabed|cope line|caisson|capping beam|st-1\d\d|be'ah)\b/i;
 const REVIEW_RE_ = /\b(procure\w*|lpo|quotations?|subcontract\w*|suppliers?|vendors?|pqd|payments?|invoices?|ipa|bill no|variations?|cost|claims?|eot|letters?|let-\d+|mm[- ]?\d{3,4}|commercial|contracts?|budget|prices?|offers?|stamp)\b/i;
 const WATER_RE_ = /\b(water feature|nozzles?|dry deck|fountain|ips|oase|borehole)\b/i;
-const MTG_AGENDA_ = { review: 'Procurement follow-up; Letters waiting on a reply; Commercial (payments, variations and claims)' };
 function briefData_(m) {
   const all = MTG_LIST_.length ? MTG_LIST_ : allMeetings_();
   const d = isoOf(m.Date), title = String(m.Title || ''), kind = mtgKind_(title), weekly = kind === 'weekly' || kind === 'internal';
@@ -3276,9 +3275,12 @@ function briefData_(m) {
   const prevM = all.filter(x => isoOf(x.Date) < d && x.ID !== m.ID && sameKind(x)).sort((a, b) => isoOf(a.Date).localeCompare(isoOf(b.Date))).pop();
   const prev = prevM ? isoOf(prevM.Date) : addDays(d, -7);
   const txt = i => [i.Item, i.Owner, i.WaitingOn, i.NextStep].join(' ');
-  const rel = i => isStandingMtg_(i) ? false
-    : weekly ? (isMeetingPt_(i) || (isStanding_(i) && /weekly|progress/i.test(String(i.Due || ''))))
-    : kind === 'marine' ? MARINE_RE_.test(txt(i)) || (isStanding_(i) && /masirah|marine/i.test(String(i.Due || '')))
+  // 23 Dec (his words "each meeting sepearyly ... each meeting sepearte agenda"): a standing item belongs only to the
+  // meeting its Due names, and the grouped log/data fix rows are desk work, not meeting points
+  const rel = i => isStandingMtg_(i) || BRIEF_FIX_RE_.test(String(i.Item || '')) ? false
+    : isStanding_(i) ? (weekly ? /weekly|progress meeting/i.test(String(i.Due || '')) : kind === 'marine' && /masirah|marine/i.test(String(i.Due || '')))
+    : weekly ? isMeetingPt_(i)
+    : kind === 'marine' ? MARINE_RE_.test(txt(i))
     : kind === 'review' ? REVIEW_RE_.test(txt(i))
     : kind === 'water' ? WATER_RE_.test(txt(i))
     : key.some(w => has(i.Item, w) || has(i.Owner, w) || has(i.WaitingOn, w) || has(i.Group, w));
@@ -3299,44 +3301,108 @@ function briefData_(m) {
     if (!dt || dt <= prev || dt > d || inboxState_(x) === 'hidden') return false;
     return mkey.some(w => has(x.Party, w) || has(String(x.Summary || '').split(' | ')[0], w));
   }).sort((a, b) => String(b.Date).localeCompare(String(a.Date))) : [];
-  const agenda = String(m.Agenda || MTG_AGENDA_[kind] || '').replace(/\b(best|kind|warm)?\s*regards\b[\s\S]*$/i, '').replace(/^\s*(dear\s+[a-z ]{1,30}?[,:]?\s+)/i, '')
+  // 23 Dec: the meeting's own agenda sections, in its order; each open point once, under one section
+  const S = briefSecsOf_(kind), news = i => { const u = briefLatest_(i); return !!(u && u.date && u.date > prev); };
+  const byId = (a, b) => String(a.ID).localeCompare(String(b.ID), undefined, { numeric: true });
+  const secs = S.order.map(no => {
+    const pts = open.filter(i => S.of(i) === no);
+    return { no, title: S.title(no), num: !!S.num && no !== 'other', items: pts.filter(isStanding_).sort(byId).concat(pts.filter(i => !isStanding_(i)).sort(byId)) };
+  }).filter(s => s.items.length);
+  const nNew = open.filter(news).length;
+  const agenda = String(m.Agenda || '').replace(/\b(best|kind|warm)?\s*regards\b[\s\S]*$/i, '').replace(/^\s*(dear\s+[a-z ]{1,30}?[,:]?\s+)/i, '')
     .split(/;\s*|,\s+(?![^()]*\))|\n+|\.\s+(?=[A-Z])/).map(t => t.replace(/^\s*(and|&)\s+/i, '').replace(/^(please be informed that|kindly)\s+/i, '').trim())
     .filter(t => t.length > 2 && !/^(dear\b|hi\b|hello\b|thanks|thank you|regards|best regards)/i.test(t) && !/\+968|gsm|landline|ext\.|@/i.test(t));
-  return { m, prev, prevM, weekly, kind, open, closed, changed, quiet, mails, agenda, today };
+  return { m, prev, prevM, weekly, kind, open, closed, changed, quiet, mails, agenda, today, secs, nNew };
 }
 const BRIEF_LISTS_ = {};
+/* 23 Dec 2026 (his words: "when i opn i feel am lsot and some thing repeated" and "each meeting sepearyly dont give a
+   list of all meeting togother, each meeting sepearte agenda"): the brief of one meeting is that meeting's own agenda,
+   in its own order. Each open point shows once, under one section, in one or two lines (ID, owner, short title, latest
+   update with its date); the whole point opens on tap. The weekly progress meeting follows the MoM sections (the
+   standing item leads its section), the Masirah meeting its own marine agenda, and the Progress Review its three parts. */
+const BRIEF_FIX_RE_ = /\b(fixes|interfaces and issues)\s*\(grouped\)/i;
+const MARINE_SECS_ = [
+  { no: 'M1', title: 'Submissions and drawings', re: /\b(ms|ms-\d+\S*|itp\S*|method statements?|drawings?|st-1\d\d|resubmit\w*|r&r|design reports?|rpt-\d+\S*|rfis?|wir\S*)\b/i },
+  { no: 'M2', title: 'Precast blocks', re: /\b(block|blocks|precast|formwork|casting|thermocouples?)\b/i },
+  { no: 'M3', title: 'Disposal and dredging', re: /\b(disposal|dredg\w*|trucks?|be'ah|stockpiles?|dumping|debris)\b/i },
+  { no: 'M4', title: 'Rock, backfill and seabed', re: /\b(rock|backfill|scour|seabed|diving|divers?)\b/i },
+  { no: 'M5', title: 'Programme', re: /\b(programme|program|t-0|look-?ahead|baseline)\b/i },
+  { no: 'M6', title: 'Payments and letters', re: /\b(payments?|invoices?|ipa\S*|let-\S+|letters?)\b/i }
+];
+const MARINE_MATCH_ = ['M6', 'M3', 'M5', 'M2', 'M4', 'M1'];
+const REVIEW_SECS_ = [
+  { no: 'R1', title: 'Procurement', re: /\b(procure\w*|lpo|quotations?|quotes?|subcontract\w*|suppliers?|vendors?|pqd|prequal\w*|offers?|mas|samples?|kiosk)\b/i },
+  { no: 'R2', title: 'Letters waiting on a reply', re: /\b(no aht reply|reply logged|waiting on a reply|letters? with no|no reply seen)\b/i },
+  { no: 'R3', title: 'Commercial: payments, variations and claims', re: /\b(payments?|invoices?|ipa\S*|ipc|variations?|cost|costs|claims?|eot\S*|penalty|budget\w*|bill no)\b/i }
+];
+const REVIEW_MATCH_ = ['R2', 'R3', 'R1'];
+function briefSecsOf_(kind) {
+  const pick = (secs, order) => i => { const t = cleanIds_(i.Item); const hit = order.map(n => secs.find(s => s.no === n)).find(s => s.re.test(t)); return hit ? hit.no : 'other'; };
+  const named = secs => no => no === 'other' ? 'Other points' : ((secs.find(s => s.no === no) || {}).title || no);
+  if (kind === 'weekly' || kind === 'internal') return { order: MOM_ORDER_, title: named(MOM_SECTIONS_), of: briefWeeklySec_, num: true };
+  if (kind === 'marine') return { order: MARINE_SECS_.map(s => s.no).concat('other'), title: named(MARINE_SECS_), of: pick(MARINE_SECS_, MARINE_MATCH_) };
+  if (kind === 'review') return { order: REVIEW_SECS_.map(s => s.no).concat('other'), title: named(REVIEW_SECS_), of: pick(REVIEW_SECS_, REVIEW_MATCH_) };
+  return { order: ['other'], title: () => 'Points', of: () => 'other' };
+}
+/* the weekly meeting's section of a point: the topic before its first colon decides ("Procurement (3.1)" is
+   Procurement, "Finishing materials" is finishes), then the whole text, the specific topics first */
+const BRIEF_WK_HEAD_ = ['2.1', '3.1', '3.2', '10.1', '5.3', '4.2', '4.1', '4.4', '7.1', '6.1', '5.1'];
+const BRIEF_WK_TEXT_ = ['2.1', '10.1', '5.3', '4.2', '4.1', '4.4', '7.1', '6.1', '3.2', '5.1', '3.1'];
+function briefWeeklySec_(i) {
+  const t = cleanIds_(i.Item).replace(/^\[[^\]]+\]\s*/, ''), head = (t.match(/^([^:]{3,60}):/) || [])[1] || '';
+  const sec = no => MOM_SECTIONS_.find(x => x.no === no);
+  const hit = (order, txt) => order.find(no => sec(no) && sec(no).re.test(txt));
+  return (head && hit(BRIEF_WK_HEAD_, head)) || hit(BRIEF_WK_TEXT_, t) || momSectionOf_(i);
+}
+const briefCut_ = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const c = s.slice(0, n); const k = c.lastIndexOf(' '); return (k > n * 0.6 ? c.slice(0, k) : c).replace(/[\s,;:(-]+$/, '') + '…'; };
+const briefOwner_ = i => String(i.Owner || 'No owner').split(/[;,/]/)[0].trim();
+/* a point's short title: the first clause, without its section prefix, merge notes or the numbered parts of a grouped row */
+function briefTitle_(i, n) {
+  let t = cleanIds_(i.Item).replace(/^\[[^\]]+\]\s*/, '').replace(/\s*\([^()]*\bmerged here\)/gi, '').replace(/^[^:]{0,40}\(\d[\d.\s-]*\)\s*:\s*/, '');
+  const g = t.match(/^(.{3,60}?)\s*\(grouped\)\s*:/i);
+  if (g) { const k = (t.match(/(?:^|\s)\d{1,2}\)\s/g) || []).length; return g[1] + (k ? `: ${k} points` : ''); }
+  const keep = t.replace(/\b(No|Cl|Ref|Rev|Vol|St|approx)\.\s+/g, '$1.\u0001'); // "Bill No. 4" is one clause
+  const parts = keep.split(/;\s+|\.\s+(?=[A-Z])/);
+  let out = parts[0];
+  for (let k = 1; k < parts.length && out.length < 40; k++) out += '; ' + parts[k]; // "Lighting: specialist design" is too short alone
+  out = out.replace(/\u0001/g, ' ');
+  return briefCut_(out.charAt(0).toUpperCase() + out.slice(1), n || 95);
+}
+/* the newest word on a point, with its date ("[19 Dec]" tags left out, the date is shown once) */
+function briefLatest_(i) {
+  const ups = pointUpdates_(i);
+  const u = ups.find(x => x.date && x.label !== 'Next step') || ups.find(x => x.label === 'Next step');
+  return u ? Object.assign({}, u, { text: String(u.text || '').replace(/^\s*\[\d{1,2} [A-Z][a-z]{2}\]\s*:?\s*/, '') }) : null;
+}
+function mtgBriefRow_(i, B, full) {
+  const u = briefLatest_(i), isNew = !!(u && u.date && u.date > B.prev), du = dueOf_(i), late = du && du < B.today;
+  // a point reported closed (to confirm in the minutes) is dimmed
+  return `<button onclick="openItemCard_('${esc(i.ID)}')" class="w-full text-left block py-1.5 border-b bdr last:border-0 ${mtgState_(i) === 'Reported closed' ? 'opacity-50' : ''}">
+    <div class="text-xs leading-snug"><span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span> <span class="font-semibold">${esc(briefOwner_(i))}</span> · ${esc(briefTitle_(i, full ? 120 : 90))}${late ? ` <span class="text-rose-400">· due ${esc(fmtShort_(du))}</span>` : ''}${mtgState_(i) === 'Reported closed' ? ' <span class="text-emerald-400">· reported closed</span>' : ''}</div>
+    ${u ? `<div class="text-[11px] txt-muted leading-snug pl-0.5"><span class="font-semibold ${isNew ? 'text-amber-400' : ''}">${esc(u.label)}${u.date ? ' ' + esc(fmtShort_(u.date)) : ''}:</span> ${esc(briefCut_(u.text, full ? 170 : 110))}</div>` : ''}
+  </button>`;
+}
 function meetingBrief_(m, all, full) {
   const B = briefData_(m), mid = esc(m.ID);
   BRIEF_LISTS_[m.ID] = B;
-  const nC = full ? 99 : 4, nQ = full ? 99 : 3, nA = full ? 99 : 5, nM = full ? 20 : 3;
-  const pt = (html) => `<li class="leading-snug">${html}</li>`;
-  const idB = i => `<button onclick="openItemCard_('${esc(i.ID)}')" class="font-mono font-bold text-blue-400 hover:underline">${esc(i.ID)}</button>`;
-  const chip = (kind, n, label, cls) => `<button ${n ? `onclick="openBriefList_('${mid}','${kind}')"` : 'disabled'} class="px-2 py-0.5 rounded-full ${cls} ${n ? 'hover:ring-1 hover:ring-current' : 'opacity-50'}">${n} ${label}</button>`;
-  const late = i => { const du = dueOf_(i); return du && du < B.today ? ` <span class="text-rose-400">· due ${esc(fmtShort_(du))}</span>` : ''; };
-  const sec = (t, body) => body ? `<div><div class="text-[10px] font-bold uppercase tracking-wide txt-muted">${t}</div><ul class="list-disc pl-4 space-y-0.5 mt-0.5">${body}</ul></div>` : '';
-  const agenda = B.agenda.slice(0, nA).map(t => pt(esc(t))).join('') + (B.agenda.length > nA ? pt(`<span class="txt-muted">and ${B.agenda.length - nA} more</span>`) : '');
-  const changed = B.changed.slice(0, nC).map(x => pt(`${idB(x.i)} <span class="font-semibold">${esc(String(x.i.Owner || '').split(/[,/]/)[0])}</span> · ${esc(cleanIds_(x.i.Item).slice(0, full ? 140 : 70))}<div class="pl-0.5">${x.u.slice(0, full ? 3 : 1).map(u => `<div><span class="font-semibold ${u.cls}">${esc(u.label)} ${esc(fmtShort_(u.date))}:</span> ${esc(String(u.text).slice(0, full ? 220 : 110))}</div>`).join('')}</div>`)).join('');
-  const quiet = B.quiet.slice(0, nQ).map(i => pt(`${idB(i)} <span class="font-semibold">${esc(String(i.Owner || 'No owner').split(/[,/]/)[0])}</span> · ${esc(cleanIds_(i.Item).slice(0, full ? 140 : 80))}${late(i)}${i.WaitingOn ? ` <span class="text-purple-400">· waiting on ${esc(i.WaitingOn)}</span>` : ''}`)).join('');
-  const mails = B.mails.slice(0, nM).map(x => pt(`<span class="font-semibold">${esc(fmtShort_(isoOf(x.Date)))} · ${esc(personName_(x.Party))}:</span> ${esc(cleanIds_(x.TriageNote || String(x.Summary || '').split(' | ')[0]).slice(0, 120))}`)).join('');
-  const more = (n, shown, kind, label) => n > shown ? pt(`<button onclick="openBriefList_('${mid}','${kind}')" class="text-blue-400 font-semibold">${n - shown} more ${label} →</button>`) : '';
-  return `<div class="${full ? '' : 'card-sub rounded-xl p-3'} space-y-2 text-xs">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="font-bold txt-muted uppercase text-[10px]">Brief · since ${esc(fmtShort_(B.prev))}${B.prevM ? ' (' + esc(String(B.prevM.Title).slice(0, 40)) + ')' : ''}</div>
-      ${full ? '' : `<button onclick="openMeetingBrief_('${mid}')" class="text-[11px] font-bold text-blue-400">Full brief →</button>`}
-    </div>
-    <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
-      ${chip('open', B.open.length, 'open', 'bg-blue-500/15 text-blue-400')}
-      ${chip('changed', B.changed.length, 'with news', 'bg-amber-500/15 text-amber-400')}
-      ${chip('quiet', B.quiet.length, 'with no news', 'bg-slate-500/15 txt-muted')}
-      ${chip('closed', B.closed.length, 'closed since', 'bg-emerald-500/15 text-emerald-400')}
-      ${B.kind === 'marine' || B.kind === 'other' ? chip('mails', B.mails.length, 'new mails', 'bg-sky-500/15 text-sky-400') : ''}
-    </div>
-    ${sec('Agenda', agenda)}
-    ${sec('What changed since ' + fmtShort_(B.prev), changed + more(B.changed.length, nC, 'changed', 'with news'))}
-    ${sec('Still open, no news', quiet + more(B.quiet.length, nQ, 'quiet', 'with no news'))}
-    ${B.kind === 'marine' || B.kind === 'other' ? sec('New mail with them', mails + more(B.mails.length, nM, 'mails', 'mails')) : ''}
-    ${B.closed.length ? `<div class="text-[11px] text-emerald-400">Closed since ${esc(fmtShort_(B.prev))}: ${B.closed.slice(0, full ? 30 : 6).map(i => idB(i)).join(', ')}${!full && B.closed.length > 6 ? ' …' : ''}</div>` : ''}
-    ${!B.agenda.length && !B.open.length && !B.closed.length && !B.mails.length ? '<div class="txt-muted">No agenda, tasks or mail found for this meeting yet.</div>' : ''}
+  const n = B.open.length, pdfBtn = isCmUser_() && n ? `<button onclick="downloadBriefPdf_('${mid}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="download" class="w-4 h-4"></i> Download PDF</button>` : '';
+  const sum = `${n} point${n === 1 ? '' : 's'}${B.nNew ? ` · <span class="text-amber-400">${B.nNew} with news</span>` : ''} since ${esc(fmtShort_(B.prev))}${B.prevM ? ' (' + esc(String(B.prevM.Title).slice(0, 40)) + ')' : ''}${B.closed.length ? ` · <button onclick="openBriefList_('${mid}','closed')" class="text-emerald-400 font-semibold">${B.closed.length} closed</button>` : ''}`;
+  if (!full) { // the card on the Meetings tab: the meeting's sections and their counts, the brief opens in full
+    return `<div class="card-sub rounded-xl p-3 space-y-2 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2"><div class="text-[11px] txt-muted">${sum}</div><button onclick="openMeetingBrief_('${mid}')" class="text-[11px] font-bold text-blue-400">Full brief →</button></div>
+      ${B.secs.length ? `<div class="flex flex-wrap gap-1.5 text-[11px]">${B.secs.map(s => `<button onclick="openMeetingBrief_('${mid}')" class="px-2 py-0.5 rounded-full bg-slate-500/15 hover:ring-1 hover:ring-current">${s.num ? esc(s.no) + ' ' : ''}${esc(s.title)} <span class="font-bold">${s.items.length}</span></button>`).join('')}</div>` : '<div class="txt-muted">No open points for this meeting.</div>'}
+    </div>`;
+  }
+  const secHtml = B.secs.map(s => `<div class="card-sub rounded-xl p-3">
+      <div class="flex items-baseline gap-2"><span class="font-mono font-bold text-blue-400 text-xs">${s.num ? esc(s.no) : ''}</span><span class="font-bold text-sm">${esc(s.title)}</span><span class="text-[11px] txt-muted">${s.items.length}</span></div>
+      <div class="mt-1">${s.items.map(i => mtgBriefRow_(i, B, true)).join('')}</div>
+    </div>`).join('');
+  const mails = B.mails.slice(0, 20).map(x => `<div class="text-xs leading-snug"><span class="font-semibold">${esc(fmtShort_(isoOf(x.Date)))} · ${esc(personName_(x.Party))}:</span> ${esc(briefCut_(cleanIds_(x.TriageNote || String(x.Summary || '').split(' | ')[0]), 120))}</div>`).join('');
+  return `<div class="space-y-2.5 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2"><div class="text-[11px] txt-muted">${sum}</div>${pdfBtn}</div>
+    ${B.agenda.length ? `<div class="text-[11px] txt-muted"><span class="font-semibold">Invite agenda:</span> ${esc(B.agenda.slice(0, 6).join('; '))}</div>` : ''}
+    ${secHtml || '<div class="txt-muted">No open points for this meeting.</div>'}
+    ${mails ? `<details class="card-sub rounded-xl px-3 py-2"><summary class="cursor-pointer text-xs font-semibold">New mail with them <span class="txt-muted">· ${B.mails.length}</span></summary><div class="mt-2 space-y-1 pl-4">${mails}</div></details>` : ''}
   </div>`;
 }
 function openMeetingBrief_(id) {
@@ -3350,6 +3416,137 @@ function openMeetingBrief_(id) {
   if (!v) return;
   openModal(v.title, v.html, v.wide, build);
   try { lucide.createIcons(); } catch (e) {}
+}
+/* 23 Dec (his words: "when i open the brief i will have the option to download ... that i keep in colla note then i can
+   like tick on it in the meeting or give update and i will add of course the new points after"): the same brief as an
+   A4 PDF made on this device. Each point has a tick box and lined space for notes; the last part is lined space for new
+   points. CM only. A small PDF writer (Helvetica, lines and boxes) so the page loads nothing from another site. */
+const PDF_W_ = {
+  r: [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584],
+  b: [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584]
+};
+const pdfAscii_ = s => String(s == null ? '' : s).replace(/[\u2018\u2019\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"').replace(/[\u2013\u2014\u2212]/g, '-')
+  .replace(/\u2026/g, '...').replace(/[\u00B7\u2022]/g, '-').replace(/\u2192/g, '->').replace(/\u00A0/g, ' ').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '?');
+const pdfWidth_ = (s, size, bold) => { const w = bold ? PDF_W_.b : PDF_W_.r; let t = 0; for (const ch of s) { const c = ch.charCodeAt(0) - 32; t += (c >= 0 && c < w.length) ? w[c] : 556; } return t * size / 1000; };
+function pdfWrap_(text, size, bold, maxW) {
+  const out = []; let line = '';
+  pdfAscii_(text).split(/\s+/).filter(Boolean).forEach(word => {
+    while (pdfWidth_(word, size, bold) > maxW && word.length > 1) { // a very long word is split
+      let k = word.length; while (k > 1 && pdfWidth_(word.slice(0, k), size, bold) > maxW) k--;
+      if (line) { out.push(line); line = ''; }
+      out.push(word.slice(0, k)); word = word.slice(k);
+    }
+    const t = line ? line + ' ' + word : word;
+    if (pdfWidth_(t, size, bold) <= maxW) line = t; else { if (line) out.push(line); line = word; }
+  });
+  if (line) out.push(line);
+  return out;
+}
+function pdfDoc_() {
+  const W = 595.28, H = 841.89, pages = []; let cur = null;
+  const n = v => (Math.round(v * 100) / 100).toString();
+  const str = s => '(' + pdfAscii_(s).replace(/([\\()])/g, '\\$1') + ')';
+  return {
+    W, H, pages,
+    page() { cur = []; pages.push(cur); },
+    on(k) { cur = pages[k]; },
+    text(x, y, s, size, bold, gray) { cur.push(`BT ${gray != null ? gray + ' g ' : ''}/${bold ? 'F2' : 'F1'} ${size} Tf ${n(x)} ${n(y)} Td ${str(s)} Tj ET${gray != null ? ' 0 g' : ''}`); },
+    line(x1, y1, x2, y2, w, gray) { cur.push(`${gray != null ? gray : 0} G ${w || 0.5} w ${n(x1)} ${n(y1)} m ${n(x2)} ${n(y2)} l S 0 G`); },
+    box(x, y, w, h, fill, stroke) { cur.push(fill != null ? `${fill} g ${n(x)} ${n(y)} ${n(w)} ${n(h)} re f 0 g` : `${stroke != null ? stroke : 0} G 0.8 w ${n(x)} ${n(y)} ${n(w)} ${n(h)} re S 0 G`); },
+    build() {
+      const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+      const kids = [];
+      pages.forEach(p => {
+        const body = p.join('\n');
+        objs.push(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
+        objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${objs.length} 0 R >>`);
+        kids.push(objs.length + ' 0 R');
+      });
+      objs[1] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${kids.length} >>`;
+      let out = '%PDF-1.4\n'; const offs = [];
+      objs.forEach((o, k) => { offs.push(out.length); out += `${k + 1} 0 obj\n${o}\nendobj\n`; });
+      const x = out.length;
+      out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+      out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+      const bytes = new Uint8Array(out.length);
+      for (let k = 0; k < out.length; k++) bytes[k] = out.charCodeAt(k) & 255;
+      return bytes;
+    }
+  };
+}
+function briefPdf_(m) {
+  const B = briefData_(m), D = pdfDoc_();
+  const L = 40, R = D.W - 40, NX = 356, TX = L + 18, TW = NX - TX - 10, TOP = D.H - 42, BOT = 52;
+  let y = TOP;
+  const title = String(m.Title || 'Meeting');
+  const newPage = () => { D.page(); y = TOP; };
+  const notesHead = () => { D.text(TX, y - 10, 'Point', 8, true, 0.45); D.text(NX + 6, y - 10, 'Notes', 8, true, 0.45); D.line(L, y - 15, R, y - 15, 0.6, 0.6); y -= 20; };
+  const need = h => { if (y - h < BOT) { newPage(); notesHead(); } };
+  newPage();
+  D.text(L, y - 9, 'Muttrah Square 1206 - Meeting brief', 8.5, false, 0.45);
+  pdfWrap_(title, 15, true, R - L).forEach(t => { D.text(L, y - 27, t, 15, true); y -= 18; });
+  y -= 20;
+  const when = [fmtDateLong(m.Date), m.Time, m.Location].filter(Boolean).join(' - ');
+  D.text(L, y - 6, when, 9.5, false, 0.2); y -= 15;
+  const sum = `${B.open.length} open points - ${B.nNew} with news since ${fmtShort_(B.prev)}${B.closed.length ? ' - ' + B.closed.length + ' closed since ' + fmtShort_(B.prev) + ': ' + B.closed.slice(0, 12).map(i => i.ID).join(', ') : ''}`;
+  pdfWrap_(sum, 8.5, false, R - L).forEach(t => { D.text(L, y - 6, t, 8.5, false, 0.35); y -= 11; });
+  y -= 8;
+  notesHead();
+  B.secs.forEach(s => {
+    need(70);
+    D.box(L, y - 16, R - L, 16, 0.9);
+    D.text(L + 6, y - 11.5, (s.num ? s.no + '  ' : '') + s.title + '   (' + s.items.length + ')', 10, true);
+    y -= 22;
+    s.items.forEach(i => {
+      const u = briefLatest_(i), du = dueOf_(i);
+      const head = [i.ID, briefOwner_(i), du && du < B.today ? 'due ' + fmtShort_(du) : '', mtgState_(i) === 'Reported closed' ? 'reported closed' : ''].filter(Boolean).join(' - ');
+      const tl = pdfWrap_(briefTitle_(i, 200), 9.5, false, TW);
+      const ul = u ? pdfWrap_(`${u.label}${u.date ? ' ' + fmtShort_(u.date) : ''}: ${briefCut_(u.text, 260)}`, 8, false, TW) : [];
+      const h = Math.max(50, 12 + tl.length * 11.5 + ul.length * 10 + 8);
+      need(h);
+      D.box(L, y - 12, 10, 10, null, 0.2);
+      D.text(TX, y - 9.5, head, 9, true);
+      let ty = y - 9.5 - 12;
+      tl.forEach(t => { D.text(TX, ty, t, 9.5); ty -= 11.5; });
+      ul.forEach(t => { D.text(TX, ty, t, 8, false, 0.4); ty -= 10; });
+      for (let ly = y - 16; ly > y - h + 4; ly -= 15) D.line(NX + 6, ly, R, ly, 0.4, 0.82);
+      D.line(L, y - h, R, y - h, 0.5, 0.7);
+      y -= h + 4;
+    });
+    y -= 4;
+  });
+  // lined space for new points: the rest of this page, and a page of its own when little is left
+  if (y - BOT < 230) newPage();
+  D.box(L, y - 16, R - L, 16, 0.9);
+  D.text(L + 6, y - 11.5, 'New points', 10, true);
+  y -= 30;
+  for (; y > BOT + 4; y -= 22) { D.box(L, y - 1, 8, 8, null, 0.45); D.line(L + 16, y - 2, R, y - 2, 0.4, 0.75); }
+  const asOf = fmtShort_(serverToday()) + ' ' + String(serverToday()).slice(0, 4);
+  D.pages.forEach((p, k) => { D.on(k); D.line(L, 38, R, 38, 0.4, 0.75); D.text(L, 26, `Page ${k + 1} of ${D.pages.length}  |  1206 Muttrah Square  |  ${title}  |  brief as of ${asOf}`, 7.5, false, 0.45); });
+  const day = isoOf(m.Date) || serverToday();
+  const name = `1206 Brief ${title.replace(/[^A-Za-z0-9 #-]+/g, ' ').replace(/#/g, 'No').replace(/\s+/g, ' ').trim().slice(0, 60)} ${day}.pdf`;
+  return { bytes: D.build(), name };
+}
+async function downloadBriefPdf_(id) {
+  if (!isCmUser_()) return;
+  try {
+    const m = (MTG_LIST_.length ? MTG_LIST_ : allMeetings_()).find(x => String(x.ID) === String(id));
+    if (!m) return;
+    const { bytes, name } = briefPdf_(m);
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    // iPad and iPhone: the share sheet, so the PDF goes straight to CollaNote; a computer downloads the file
+    const touch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+    if (touch && typeof File === 'function' && navigator.canShare) {
+      const file = new File([blob], name, { type: 'application/pdf' });
+      if (navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+    }
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast('Brief PDF ready: ' + name);
+  } catch (e) { toast('Could not make the PDF: ' + (e && e.message || e), true); }
 }
 function openBriefList_(id, kind) {
   const B = BRIEF_LISTS_[id] || (() => { const m = MTG_LIST_.find(x => String(x.ID) === String(id)); return m ? briefData_(m) : null; })();
@@ -3384,7 +3581,7 @@ const MOM_SECTIONS_ = [
   { no: '5.3', title: 'Steel bridge', re: /\b(steel|bridge|tmd|bearing|bearings)\b/i },
   { no: '5.1', title: 'Submittals (PQD, MAS, shop drawings, MS)', re: /\b(mas|ms|itp|pqd|shop drawings?|submittal|resubmit|r&r|tq|tqs|method statement|drawings?)\b/i },
   { no: '6.1', title: 'EOT and claims', re: /\b(eot|claim|claims|extension of time|delay)\b/i },
-  { no: '7.1', title: 'Long-lead finishes and samples', re: /\b(finish|finishing|cladding|stone|kerb|bench|bollard|sample|samples|mock-?up|granite|paving|hardscape|ceramic)\b/i },
+  { no: '7.1', title: 'Long-lead finishes and samples', re: /\b(finish|finishes|finishing|cladding|stone|kerb|bench|bollard|sample|samples|mock-?up|granite|paving|hardscape|ceramic)\b/i },
   { no: '10.1', title: 'Drainage', re: /\b(drainage|holding tank|re-?rout\w*)\b/i },
   { no: '3.2', title: 'Procurement', re: /\b(procure\w*|lpo|quotation|subcontract\w*|supplier|vendor|supplier names)\b/i }
 ];
@@ -5326,10 +5523,10 @@ function todayBrief_(L, R, mt, day) {
   // v8.0.0 20f (his words: "i think no need of tommorow here"): the day switcher shows tomorrow; no Tomorrow block
   const tmrHtml = '';
   const mtHtml = (mt.length ? mt.slice(0, 5).map(m => {
-    const pts = meetingPointsFor_(m, P, today);
+    const pts = meetingPointsFor_(m);
     return mtRow(m)
       + (pts.length ? `<details class="ml-10 text-[11px]"><summary class="cursor-pointer text-blue-400 font-semibold">${pts.length} point${pts.length > 1 ? 's' : ''} to raise</summary>
-        <div class="mt-1 space-y-0.5">${pts.slice(0, 12).map(p => `<div><span class="font-mono font-bold text-blue-400">${esc(p.id)}</span> ${esc(p.text.slice(0, 110))}${p.owner ? ` <span class="txt-muted">· ${esc(p.owner)}</span>` : ''}</div>`).join('')}${pts.length > 12 ? `<div class="txt-muted">and ${pts.length - 12} more on the Meetings tab</div>` : ''}</div></details>` : '');
+        <div class="mt-1 space-y-0.5">${pts.slice(0, 12).map((p, k) => `${!k || pts[k - 1].sec !== p.sec ? `<div class="font-bold txt-muted mt-1">${esc(p.sec)}</div>` : ''}<div>${p.id ? `<span class="font-mono font-bold text-blue-400">${esc(p.id)}</span> ` : ''}${esc(p.text)}${p.owner ? ` <span class="txt-muted">· ${esc(p.owner)}</span>` : ''}</div>`).join('')}${pts.length > 12 ? `<button onclick="openMeetingBrief_('${esc(m.ID)}')" class="text-blue-400 font-semibold">and ${pts.length - 12} more in the brief →</button>` : ''}</div></details>` : '');
   }).join('')
     : `<div class="text-xs txt-muted">No meetings ${dayWord}${P.next ? '. Next weekly meeting ' + esc(fmtShort_(P.next)) : ''}.</div>`) + tmrHtml;
   // must finish today; on another day, my tasks due that day
@@ -5533,21 +5730,12 @@ function openHl_(key) {
   openModal(h[0] + ' (' + h[1].length + ')', `<div class="space-y-2">${h[1].slice(0, 80).map(i => itemCard_(i, today)).join('')}${h[1].length > 80 ? `<div class="text-[11px] txt-muted">Showing 80 of ${h[1].length}.</div>` : ''}</div>`, true);
 }
 
-/* Open points for one meeting today: for the weekly progress meeting, the MoM points due at it
-   (meetingPts_ review list) and the standing items for it; for other meetings, the standing items
-   whose meeting name shares a word with its title; plus the meeting's own open actions. */
-function meetingPointsFor_(m, P, today) {
-  const title = String(m.Title || '').toLowerCase();
-  const weekly = /weekly|progress/.test(title);
-  const words = title.split(/[^a-z0-9]+/).filter(w => w.length > 3 && !/^(meeting|weekly|coordination|with|site|progress|review)$/.test(w));
-  const out = [], seen = new Set();
-  const add = (id, text, owner) => { if (id && seen.has(id)) return; if (id) seen.add(id); out.push({ id: id || '', text: cleanIds_(text || ''), owner: owner || '' }); };
-  if (weekly && P.next === today) P.review.forEach(i => add(i.ID, i.Item, i.Owner));
-  (DB.items || []).filter(i => isOpenItem(i) && /^meeting$/i.test(String(i.Type || '').trim())).forEach(i => {
-    const due = String(i.Due || '').toLowerCase();
-    if (weekly ? /weekly|progress/.test(due) : words.some(w => due.includes(w))) add(i.ID, i.Item, i.Owner);
-  });
-  (m._actions || []).filter(a => a.state !== 'Done').forEach(a => add((a.ids || [])[0] || '', a.text || '', ''));
+/* Open points for one meeting: the same points as its brief (23 Dec: each meeting only its own agenda, in its order;
+   before, the Progress Review listed the weekly meeting's standing items), plus the meeting's own open actions. */
+function meetingPointsFor_(m) {
+  const B = briefData_(m), out = [], seen = new Set();
+  B.secs.forEach(s => s.items.forEach(i => { seen.add(String(i.ID)); out.push({ id: i.ID, text: briefTitle_(i, 110), owner: briefOwner_(i), sec: (s.num ? s.no + ' ' : '') + s.title }); }));
+  (m._actions || []).filter(a => a.state !== 'Done' && !(a.ids || []).some(x => seen.has(String(x)))).forEach(a => out.push({ id: (a.ids || [])[0] || '', text: cleanIds_(a.text || ''), owner: '', sec: 'Meeting actions' }));
   return out;
 }
 /* Items I made today for someone else, by owner (CreatedBy is my sign-in, the owner is not me). */
