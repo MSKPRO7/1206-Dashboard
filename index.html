@@ -2931,7 +2931,7 @@ function viewFollowups() {
     </div>` : ''}
     <div class="flex flex-wrap items-center gap-2">${listSearch_('tasks', 'Search ID, title, owner, note')} ${shownCount_(list.length, isDoneView ? doneShown : all.filter(x => itemFilterMatch(x, STATE.itemFilter, today)).length, 'tasks')}</div>
     <div data-keep-scroll="tasks" class="space-y-2.5 pr-1">
-      ${isDoneView ? (list.map(i => itemCard_(i, today, kids)).join('') || '<div class="card p-8 text-center text-xs txt-muted">No tasks match this filter.</div>') : followGroups_(list, today, kids)}
+      ${isDoneView ? (list.map(i => itemCard_(i, today, kids)).join('') || '<div class="card p-8 text-center text-xs txt-muted">No tasks match this filter.</div>') : STATE.itemFilter === 'Log checks' ? logChecks_(list, today) : followGroups_(list, today, kids)}
     </div>
   `;
 }
@@ -2941,17 +2941,69 @@ function viewFollowups() {
 function followGroups_(list, today, kids) {
   const confirm = list.filter(i => mtgState_(i) === 'Reported closed' && !isMeetingPt_(i));
   const low = list.filter(i => isLow_(i) && !confirm.includes(i));
-  const waiting = list.filter(i => String(i.WaitingOn || '').trim() && !confirm.includes(i) && !low.includes(i));
-  const main = list.filter(i => !confirm.includes(i) && !low.includes(i) && !waiting.includes(i));
+  const rest = list.filter(i => !confirm.includes(i) && !low.includes(i));
+  // 23c (his words "i dono the important things from repeated things"): Top 5 first, then mine, then one group per person
+  const mine = rest.filter(i => isMine(i) && !String(i.WaitingOn || '').trim());
   const by = {};
-  waiting.forEach(i => { const w = String(i.WaitingOn).trim(); (by[w] = by[w] || []).push(i); });
+  rest.filter(i => !mine.includes(i)).forEach(i => { const w = String(i.WaitingOn || '').trim() || briefOwner_(i); (by[w] = by[w] || []).push(i); });
   const grp = (key, title, items, badge, open) => items.length ? `<details data-k="fg-${esc(key)}" class="card p-3" ${open ? 'open' : ''}><summary class="cursor-pointer font-bold text-sm flex flex-wrap items-center gap-2">${title} (${items.length})${badge || ''}</summary>
     <div class="mt-3 space-y-2">${items.map(i => itemCard_(i, today, kids)).join('')}</div></details>` : '';
   const red = n => n ? `<span class="px-2 py-0.5 rounded-full text-[11px] bg-rose-500/15 text-rose-400">${n} with no update for 2+ working days</span>` : '';
-  return grp('confirm', 'Back to you: reported done, confirm', confirm, '', true)
-    + (main.map(i => itemCard_(i, today, kids)).join('') || (list.length ? '' : '<div class="card p-8 text-center text-xs txt-muted">No tasks match this filter.</div>'))
-    + Object.keys(by).sort((a, b) => by[b].length - by[a].length || a.localeCompare(b)).map(w => grp('w-' + w, 'Waiting on ' + esc(w), by[w], red(by[w].filter(i => askStale_(i, today)).length), true)).join('')
+  const top = /^(All Open|My Today)$/.test(STATE.itemFilter) ? top5Block_(rest, today) : '';
+  return (list.length ? '' : '<div class="card p-8 text-center text-xs txt-muted">No tasks match this filter.</div>')
+    + top
+    + grp('confirm', 'Back to you: reported done, confirm', confirm, '', true)
+    + grp('mine', 'Mine', mine, '', true)
+    + Object.keys(by).sort((a, b) => by[b].length - by[a].length || a.localeCompare(b)).map(w => grp('w-' + w, 'With ' + esc(w), by[w], red(by[w].filter(i => String(i.WaitingOn || '').trim() && askStale_(i, today)).length), true)).join('')
     + grp('low', 'Low priority', low, '<span class="text-[11px] txt-muted font-normal">still gets mail updates</span>', false);
+}
+/* 23c: the five that matter most. Rank 1-5 on the row (set by the CM) comes first; the rest are ranked by deadline,
+   money and critical path. One line each (the full card is in its group below), tap opens the card. */
+const TOP_MONEY_RE_ = /\b(eot\S*|claims?|payments?|ipa\S*|ipc|cost implication|costs?|penalty|variations?|invoices?|prolongation)\b/i;
+const TOP_CRIT_RE_ = /\b(critical|near critical|\(-\d+\)|-\d+ days?|holds? the|blocks?)\b/i;
+function topWhy_(i, today) {
+  const t = cleanIds_([i.Item, i.NextStep].join(' ')), due = dueOf_(i), out = [];
+  if (due) out.push(due < today ? 'Overdue ' + fmtShort_(due) : (due <= addDays(today, 14) ? 'Due ' + fmtShort_(due) : ''));
+  if (TOP_MONEY_RE_.test(t)) out.push('Money');
+  if (TOP_CRIT_RE_.test(t)) out.push('Critical path');
+  return out.filter(Boolean);
+}
+function top5Of_(list, today) {
+  const rk = i => { const n = parseInt(String(i.Rank || ''), 10); return n >= 1 && n <= 9 ? n : 99; };
+  const pr = i => ({ critical: 4, high: 3, med: 2, medium: 2, normal: 1 })[String(i.Priority || '').toLowerCase().trim()] || 0;
+  const score = i => { const w = topWhy_(i, today); return pr(i) * 2 + (w.some(x => /^(Overdue|Due)/.test(x)) ? 3 : 0) + (w.includes('Money') ? 2 : 0) + (w.includes('Critical path') ? 2 : 0); };
+  const ranked = list.filter(i => rk(i) < 99).sort((a, b) => rk(a) - rk(b));
+  const others = list.filter(i => rk(i) === 99).sort((a, b) => score(b) - score(a) || String(dueOf_(a) || '9999').localeCompare(String(dueOf_(b) || '9999')));
+  return ranked.concat(others).slice(0, 5);
+}
+function top5Block_(list, today) {
+  const t = top5Of_(list, today);
+  if (!t.length) return '';
+  return `<div class="card p-3 space-y-1.5"><div class="font-bold text-sm">Top 5 <span class="text-[11px] txt-muted font-normal">deadline, money, critical path</span></div>
+    ${t.map((i, k) => `<button onclick="openItemCard_('${esc(i.ID)}')" class="w-full text-left flex items-start gap-2 py-1 border-b bdr last:border-0">
+      <span class="font-bold text-blue-400 text-xs w-4 shrink-0">${k + 1}</span>
+      <span class="min-w-0 text-xs leading-snug"><span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span> <span class="font-semibold">${esc(briefOwner_(i))}</span> · ${esc(briefTitle_(i, 90))}
+        ${topWhy_(i, today).map(w => `<span class="ml-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${/^Overdue/.test(w) ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400'}">${esc(w)}</span>`).join('')}</span>
+    </button>`).join('')}
+  </div>`;
+}
+/* 23c: Log checks. A grouped fix list (Type LogCheck) is shown as one short line per numbered fix, with its owner;
+   the row is closed with Done when all its fixes are made. */
+function logChecks_(list, today) {
+  if (!list.length) return '<div class="card p-8 text-center text-xs txt-muted">No open log checks.</div>';
+  return list.slice().sort((a, b) => briefOwner_(a).localeCompare(briefOwner_(b)) || String(a.ID).localeCompare(String(b.ID), undefined, { numeric: true })).map(i => {
+    const t = cleanIds_(i.Item), g = t.match(/^(.{3,70}?)\s*\(grouped\)\s*:\s*/i);
+    const head = g ? g[1] : briefTitle_(i, 80), body = g ? t.slice(g[0].length) : '';
+    const parts = body ? body.split(/(?:^|\s)(?=\d{1,2}\)\s)/).map(x => x.replace(/^\d{1,2}\)\s*/, '').trim()).filter(Boolean) : [t];
+    const id = esc(i.ID);
+    return `<div class="card p-3 space-y-1.5">
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]"><button onclick="openItemCard_('${id}')" class="font-mono font-bold text-blue-400 hover:underline">${id}</button>
+        <span class="px-2 py-0.5 rounded-md bg-slate-500/15 font-semibold">${esc(i.Owner || 'No owner')}</span><span class="font-bold text-sm">${esc(head)}</span><span class="txt-muted">${parts.length} fix${parts.length === 1 ? '' : 'es'}</span>
+        ${canEdit() ? `<span class="ml-auto flex gap-1.5"><button onclick="openMomUpdate_('${id}')" class="btn-touch px-2.5 rounded-xl card-sub text-xs font-semibold">Update</button><button onclick="openDoneModal('${id}')" class="btn-touch px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Done</button></span>` : ''}</div>
+      <ol class="list-decimal pl-5 space-y-0.5 text-xs leading-snug">${parts.map(x => `<li title="${esc(x)}">${esc(briefCut_(x, 170))}</li>`).join('')}</ol>
+      ${i.LastUpdate ? `<div class="text-[11px] txt-muted"><span class="font-semibold">Latest:</span> ${esc(cleanIds_(i.LastUpdate))}</div>` : ''}
+    </div>`;
+  }).join('');
 }
 function itemCard_(i, today, kids) {
   kids = kids || {};
@@ -2986,6 +3038,7 @@ function itemCard_(i, today, kids) {
               ${fk === 'VIP' ? '<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">★ Focus</span>' : (fk === 'Team' ? '<span class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">With team</span>' : '')}
               ${i.ParentID ? `<button onclick="STATE.search='${esc(String(i.ParentID).toLowerCase())}';render()" class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">Part of ${esc(i.ParentID)}</button>` : ''}
               ${kids[i.ID] ? `<span class="px-2 py-0.5 rounded-md bg-slate-500/15 txt-muted font-semibold">${kids[i.ID]} linked</span>` : ''}
+              ${(() => { const m = !done && !isStanding_(i) ? taskMtg_(i) : null; return m ? `<button onclick="openItemCard_('${esc(m.ID)}')" class="px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400 font-semibold">Meeting point ${esc(m.ID)}</button>` : ''; })()}
               ${i.SnoozeUntil && isoOf(i.SnoozeUntil) > today ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 font-semibold">Snoozed → ${esc(isoOf(i.SnoozeUntil))}</span>` : ''}
               ${pend.length ? `<span class="px-2 py-0.5 rounded-md ${pend.some(o => o.status !== 'pending' && o.status !== 'sending') ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400'} font-semibold">${pend.some(o => o.status === 'conflict') ? 'Conflict' : (pend.some(o => o.status === 'rejected') ? 'Not saved' : 'Pending')}</span>` : ''}
               ${src ? `<span class="txt-muted">· ${esc(src)}</span>` : ''}
@@ -2993,6 +3046,13 @@ function itemCard_(i, today, kids) {
             <div class="text-sm font-medium leading-snug break-words ${done ? 'line-through txt-muted' : ''}">${esc(cleanIds_(i.Item))}</div>
             ${!done && i.NextStep ? `<div class="text-xs"><span class="font-semibold text-blue-400">Next:</span> ${esc(cleanIds_(i.NextStep))}</div>` : ''}
             ${!done && i.LastUpdate ? `<div class="text-xs txt-muted"><span class="font-semibold">Latest:</span> ${esc(cleanIds_(i.LastUpdate))}</div>` : ''}
+            ${!done && i.Remarks ? `<div class="text-xs text-amber-400"><span class="font-semibold">Remarks:</span> ${esc(cleanIds_(i.Remarks))}</div>` : ''}
+            ${(() => { // 23c: a meeting point and the tasks on the same subject show each other's latest word
+              if (done) return '';
+              if (isStanding_(i)) { const ts = mtgLinkedTasks_(i); return ts.length ? `<div class="text-[11px] space-y-0.5 pl-2 border-l-2 border-blue-400/40">${ts.map(t => { const u = briefLatest_(t); return `<div><button onclick="openItemCard_('${esc(t.ID)}')" class="font-mono font-bold text-blue-400">${esc(t.ID)}</button> <span class="font-semibold">${esc(briefOwner_(t))}</span> · ${esc(briefTitle_(t, 70))}${u ? ` <span class="txt-muted">· ${esc(u.label)}${u.date ? ' ' + esc(fmtShort_(u.date)) : ''}: ${esc(briefCut_(u.text, 90))}</span>` : ''}</div>`; }).join('')}</div>` : ''; }
+              const m = taskMtg_(i), u = m ? briefLatest_(m) : null;
+              return m && (u || m.Remarks) ? `<div class="text-[11px] txt-muted"><span class="font-semibold text-blue-400">${esc(m.ID)}:</span> ${esc(briefCut_(m.Remarks ? 'Remarks: ' + cleanIds_(m.Remarks) : u.text, 140))}</div>` : '';
+            })()}
             ${i.DoneNote ? `<div class="text-xs text-emerald-400">Note: ${esc(cleanIds_(i.DoneNote))} ${i.DoneDate ? `(${esc(i.DoneDate)})` : ''}</div>` : ''}
             ${linked.length ? `<details data-k="lm-${esc(i.ID)}" class="text-[11px]"><summary class="cursor-pointer txt-muted font-semibold">${linked.length} linked message${linked.length > 1 ? 's' : ''} (only you see these)</summary>
               <div class="mt-1 space-y-1">${linked.slice(0, 10).map(m => `<div class="card-sub rounded-lg p-2"><span class="font-semibold">${esc(personName_(m.Party))}</span> <span class="txt-muted">${esc(String(m.Date || '').slice(0, 16))}</span><div class="txt-muted">${esc(cleanIds_(textNoLinks(m.Summary)).slice(0, 220))}</div></div>`).join('')}</div></details>` : ''}
@@ -3277,7 +3337,7 @@ function briefData_(m) {
   const txt = i => [i.Item, i.Owner, i.WaitingOn, i.NextStep].join(' ');
   // 23 Dec (his words "each meeting sepearyly ... each meeting sepearte agenda"): a standing item belongs only to the
   // meeting its Due names, and the grouped log/data fix rows are desk work, not meeting points
-  const rel = i => isStandingMtg_(i) || BRIEF_FIX_RE_.test(String(i.Item || '')) ? false
+  const rel = i => isStandingMtg_(i) || isLogCheck_(i) || BRIEF_FIX_RE_.test(String(i.Item || '')) ? false
     : isStanding_(i) ? (weekly ? /weekly|progress meeting/i.test(String(i.Due || '')) : kind === 'marine' && /masirah|marine/i.test(String(i.Due || '')))
     : weekly ? isMeetingPt_(i)
     : kind === 'marine' ? MARINE_RE_.test(txt(i))
@@ -3375,12 +3435,39 @@ function briefLatest_(i) {
   return u ? Object.assign({}, u, { text: String(u.text || '').replace(/^\s*\[\d{1,2} [A-Z][a-z]{2}\]\s*:?\s*/, '') }) : null;
 }
 function mtgBriefRow_(i, B, full) {
-  const u = briefLatest_(i), isNew = !!(u && u.date && u.date > B.prev), du = dueOf_(i), late = du && du < B.today;
-  // a point reported closed (to confirm in the minutes) is dimmed
-  return `<button onclick="openItemCard_('${esc(i.ID)}')" class="w-full text-left block py-1.5 border-b bdr last:border-0 ${mtgState_(i) === 'Reported closed' ? 'opacity-50' : ''}">
-    <div class="text-xs leading-snug"><span class="font-mono font-bold text-blue-400">${esc(i.ID)}</span> <span class="font-semibold">${esc(briefOwner_(i))}</span> · ${esc(briefTitle_(i, full ? 120 : 90))}${late ? ` <span class="text-rose-400">· due ${esc(fmtShort_(du))}</span>` : ''}${mtgState_(i) === 'Reported closed' ? ' <span class="text-emerald-400">· reported closed</span>' : ''}</div>
+  const u = briefLatest_(i), isNew = !!(u && u.date && u.date > B.prev), du = dueOf_(i), late = du && du < B.today, id = esc(i.ID);
+  // 23c (his words "meeting points also you can keep in meeting but also with like buttons update done or remarks"):
+  // each point has Update, Done and Remarks here; a standing point lists the tasks on its subject with their latest word
+  const kids = isStanding_(i) ? mtgLinkedTasks_(i) : [];
+  const btn = (fn, label, cls) => `<button onclick="${fn}('${id}')" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold ${cls || 'card-sub'}">${label}</button>`;
+  return `<div class="py-1.5 border-b bdr last:border-0 ${mtgState_(i) === 'Reported closed' ? 'opacity-50' : ''}">
+    <button onclick="openItemCard_('${id}')" class="w-full text-left block">
+    <div class="text-xs leading-snug"><span class="font-mono font-bold text-blue-400">${id}</span> <span class="font-semibold">${esc(briefOwner_(i))}</span> · ${esc(briefTitle_(i, full ? 120 : 90))}${late ? ` <span class="text-rose-400">· due ${esc(fmtShort_(du))}</span>` : ''}${mtgState_(i) === 'Reported closed' ? ' <span class="text-emerald-400">· reported closed</span>' : ''}</div>
     ${u ? `<div class="text-[11px] txt-muted leading-snug pl-0.5"><span class="font-semibold ${isNew ? 'text-amber-400' : ''}">${esc(u.label)}${u.date ? ' ' + esc(fmtShort_(u.date)) : ''}:</span> ${esc(briefCut_(u.text, full ? 170 : 110))}</div>` : ''}
-  </button>`;
+    ${i.Remarks ? `<div class="text-[11px] text-amber-400 leading-snug pl-0.5"><span class="font-semibold">Remarks:</span> ${esc(briefCut_(cleanIds_(i.Remarks), 170))}</div>` : ''}
+    </button>
+    ${kids.length ? `<div class="pl-3 mt-0.5 border-l-2 border-blue-400/40 space-y-0.5">${kids.map(t => { const tu = briefLatest_(t); return `<button onclick="openItemCard_('${esc(t.ID)}')" class="w-full text-left block text-[11px] leading-snug"><span class="font-mono font-bold text-blue-400">${esc(t.ID)}</span> <span class="font-semibold">${esc(briefOwner_(t))}</span> · ${esc(briefTitle_(t, 70))}${tu ? ` <span class="txt-muted">· ${esc(tu.label)}${tu.date ? ' ' + esc(fmtShort_(tu.date)) : ''}: ${esc(briefCut_(tu.text, 90))}</span>` : ''}</button>`; }).join('')}</div>` : ''}
+    ${canEdit() && isOpenItem(i) ? `<div class="flex gap-1.5 mt-1">${btn('openMomUpdate_', 'Update')}${btn('openDoneModal', 'Done', 'bg-emerald-600 hover:bg-emerald-500 text-white')}${btn('openRemarks_', 'Remarks')}</div>` : ''}
+  </div>`;
+}
+/* 23c: the meeting remark on a point (kept on the row, old text in History) */
+function openRemarks_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  openModal(`Remarks · ${id}`, `
+    <div class="text-xs font-medium">${esc(cleanIds_(row.Item))}</div>
+    <div><label class="text-xs font-semibold">Remarks</label><textarea id="rmText" rows="3" class="w-full mt-1 p-2.5 rounded-xl card-sub text-xs outline-none" placeholder="e.g. Consultant asked for the revised drawing by Sunday">${esc(row.Remarks || '')}</textarea></div>
+    <p class="text-[11px] txt-muted">The old text is kept in History.</p>
+    <button onclick="submitRemarks_('${esc(id)}')" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Save</button>`);
+}
+function submitRemarks_(id) {
+  const row = findRow('Items', id);
+  if (!row) return;
+  const v = document.getElementById('rmText').value.trim();
+  closeModal();
+  if (v === String(row.Remarks || '')) return toast('No change');
+  queueOp('Items', id, 'update', { Remarks: v });
+  toast(`${id} remarks saved`);
 }
 function meetingBrief_(m, all, full) {
   const B = briefData_(m), mid = esc(m.ID);
@@ -4450,7 +4537,7 @@ async function openItemHistory(id) {
 }
 
 /* ---------- Tasks filters ---------- */
-const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'MoM points', 'Waiting on Others', 'Done']; // v7.77.77 (his words: "mom points to be added to tasks not seperate"): MoM points are normal tasks; the chip only filters
+const ITEM_FILTERS = ['My Today', 'Overdue', 'All Open', 'MoM points', 'Waiting on Others', 'Log checks', 'Done']; // v7.77.77 (his words: "mom points to be added to tasks not seperate"): MoM points are normal tasks; the chip only filters
 const isOpenItem = i => !/^(Done|Dropped)$/i.test(String(i.Status || ''));
 const isoOf = v => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
 const doneIso_ = i => isoOf(i.DoneDate) || isoOf(i.EvidenceDate) || isoOf(i.UpdatedAt) || isoOf(i.Updated);
@@ -4502,6 +4589,18 @@ function nextMeetingDay_(iso) {
 }
 /* ---------- v7.18 meeting points: one next step, closed by the next MoM (same rules as V718.js) ---------- */
 const isStanding_ = i => /^meeting$/i.test(String((i && i.Type) || '').trim());
+/* 23c (his words: "this looks like update not a task" / "meeting points also you can keep in meeting but also with like
+   buttons update done or remarks / if they are duplicated in normal tasks they must get the updates"):
+   Type LogCheck = a grouped log fix list, shown on the Log checks chip only; a standing point's LinkedIDs (by hand,
+   "-ID" keeps one off) and AutoLinks (hourly sync) are the tasks that share its subject. */
+const isLogCheck_ = i => /^logcheck$/i.test(String((i && i.Type) || '').trim());
+const linkIds_ = v => String(v || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+function mtgLinkedIds_(m) {
+  const hand = linkIds_(m && m.LinkedIDs), no = new Set(hand.filter(x => x[0] === '-').map(x => x.slice(1)));
+  return [...new Set(hand.filter(x => x[0] !== '-').concat(linkIds_(m && m.AutoLinks)))].filter(id => !no.has(id));
+}
+function mtgLinkedTasks_(m) { const ids = new Set(mtgLinkedIds_(m)); return teamSafe_(DB.items || []).filter(i => ids.has(String(i.ID)) && isOpenItem(i)); }
+function taskMtg_(i) { const id = String(i && i.ID); return teamSafe_(DB.items || []).find(m => isStanding_(m) && isOpenItem(m) && mtgLinkedIds_(m).includes(id)) || null; }
 function isMeetingPt_(i) {
   if (!i || /^meeting$/i.test(String(i.Type || '').trim())) return false; // standing agenda rows close as before
   return /^MOM-\d+/i.test(String(i.SourceRef || '').trim()) || /(^|[^a-z])mom([^a-z]|$)/i.test(String(i.Source || ''));
@@ -4568,10 +4667,12 @@ function itemFilterMatch(i, f, today) {
   const due = dueOf_(i), snoozed = isoOf(i.SnoozeUntil) > today;
   if (f === 'Done') return /^Done$/i.test(i.Status);
   if (!isOpenItem(i)) return false;
-  if (isStandingMtg_(i)) return false; // a standing meeting (MTG-5) shows only on the Meetings tab
+  if (isStanding_(i)) return false; // 23c: every standing meeting point lives in the meeting brief (Update, Done, Remarks there)
+  if (f === 'Log checks') return isLogCheck_(i);
+  if (isLogCheck_(i)) return false; // 23c: grouped log fixes are desk checks, on their own chip
   // v7.77.77 (his words: "mom points to be added to tasks not seperate"): standing MoM items are tasks of their owner too
   if (f === 'Overdue') return !!due && due < today && !isLow_(i);
-  if (f === 'MoM points') return isMeetingPt_(i) || isStanding_(i);
+  if (f === 'MoM points') return isMeetingPt_(i);
   if (f === 'Waiting on Others') return !!String(i.WaitingOn || '').trim() || /^Waiting$/i.test(i.Status);
   if (f === 'My Today') return isMine(i) && !snoozed && !isLow_(i) && ((due && due <= today) || (!due && /critical|high/i.test(i.Priority || '')));
   return true;
@@ -5670,7 +5771,7 @@ function siteText_(t) { return String(t || '').replace(/\bmatch\s*Item\s*Id\b\s*
 const HL_ = {};
 function highlights_(L) {
   const today = L.today, yest = addDays(today, -1), cm = isCmUser_();
-  const pool = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim())));
+  const pool = teamSafe_((DB.items || []).filter(i => !/^(meeting|logcheck)$/i.test(String(i.Type || '').trim())));
   const open = pool.filter(isOpenItem);
   const lastUpd = i => [isoOf(i.UpdatedAt), isoOf(i.Updated), isoOf(i.EvidenceDate)].filter(Boolean).sort().pop() || isoOf(i.CreatedAt) || '';
   const closed = pool.filter(i => /^Done$/i.test(String(i.Status || '')) && doneIso_(i) >= yest).sort((a, b) => doneIso_(b).localeCompare(doneIso_(a)));
@@ -6783,7 +6884,7 @@ const MON_NAMES_ = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep
 const monLabel_ = mm => MON_NAMES_[Number(mm.slice(5, 7)) - 1] + ' ' + mm.slice(2, 4);
 function chartOverdue_() {
   const today = serverToday();
-  return teamSafe_((DB.items || []).filter(i => isOpenItem(i) && !/^meeting$/i.test(String(i.Type || '').trim()))).filter(i => { const d = dueOf_(i); return d && d < today; });
+  return teamSafe_((DB.items || []).filter(i => isOpenItem(i) && !/^(meeting|logcheck)$/i.test(String(i.Type || '').trim()))).filter(i => { const d = dueOf_(i); return d && d < today; });
 }
 function chartMonths_() {
   const months = []; let m = serverToday().slice(0, 7);
@@ -6799,7 +6900,7 @@ function chartTable_(k) {
   if (k === 'd') return { title: 'Disposal trips', cols: D.concat([C_('Dredged trips (Work Record)', r => num(r.DredgedTrips)), C_('Debris trips (Work Record)', r => num(r.DebrisTrips)), C_('Gate excavated', r => num(r.GateExcavated)), C_("Be'ah cap", () => 6)]), rows: daily };
   if (k === 'g') return { title: 'Gate movements', cols: D.concat([C_('Gate entries', r => num(r.GateEntries))]), rows: daily };
   if (k === 'o') return { title: 'Overdue open items', cols: ITEM_COLS_(), rows: chartOverdue_() };
-  if (k === 'w') { const all = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim())));
+  if (k === 'w') { const all = teamSafe_((DB.items || []).filter(i => !/^(meeting|logcheck)$/i.test(String(i.Type || '').trim())));
     return { title: 'Items due and closed by week', cols: [C_('Week starting', r => r.w), C_('Due that week', r => r.due), C_('Closed that week', r => r.closed)],
       rows: chartWeeks_().map(w => ({ w, due: all.filter(i => { const d = dueOf_(i); return d && d >= w && d < addDays(w, 7); }).length,
         closed: all.filter(i => { const d = /done|closed/i.test(String(i.Status || '')) ? isoOf(i.DoneDate) : ''; return d && d >= w && d < addDays(w, 7); }).length })) }; }
@@ -6823,7 +6924,7 @@ async function chartDrill_(k, idx, ds) {
   }
   if (k === 'o') { const owners = CHARTS.o ? CHARTS.o.data.labels : []; const o = owners[idx]; return openDrill_(`Overdue: ${o}`, ITEM_COLS_(), chartOverdue_().filter(i => (String(i.Owner || 'No owner').trim() || 'No owner') === o)); }
   if (k === 'w') { const w = chartWeeks_()[idx]; if (!w) return;
-    const all = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim())));
+    const all = teamSafe_((DB.items || []).filter(i => !/^(meeting|logcheck)$/i.test(String(i.Type || '').trim())));
     const rows = ds === 1 ? all.filter(i => { const d = /done|closed/i.test(String(i.Status || '')) ? isoOf(i.DoneDate) : ''; return d && d >= w && d < addDays(w, 7); })
       : all.filter(i => { const d = dueOf_(i); return d && d >= w && d < addDays(w, 7); });
     return openDrill_(`${ds === 1 ? 'Closed' : 'Due'} in the week of ${fmtShort_(w)}`, ITEM_COLS_(), rows); }
@@ -7465,7 +7566,7 @@ function chaseList_() {
   const today = serverToday();
   const by = {};
   // Read out in the meeting, so CM-private rows stay out even for the CM.
-  (DB.items || []).filter(i => isOpenItem(i) && !/^meeting$/i.test(String(i.Type || '').trim()) && String(i.PrivateToCM || '').toUpperCase() !== 'TRUE' && !isToDo_(i)).forEach(i => {
+  (DB.items || []).filter(i => isOpenItem(i) && !/^(meeting|logcheck)$/i.test(String(i.Type || '').trim()) && String(i.PrivateToCM || '').toUpperCase() !== 'TRUE' && !isToDo_(i)).forEach(i => {
     const p = String(i.WaitingOn || i.Owner || '').trim() || 'No owner';
     (by[p] = by[p] || []).push(i);
   });
@@ -7490,7 +7591,7 @@ function workCharts_() {
 function mountWorkCharts_(baseOpts) {
   ['o', 'w', 's', 'q'].forEach(k => { if (CHARTS[k]) { CHARTS[k].destroy(); delete CHARTS[k]; } });
   const today = serverToday();
-  const open = teamSafe_((DB.items || []).filter(i => isOpenItem(i) && !/^meeting$/i.test(String(i.Type || '').trim())));
+  const open = teamSafe_((DB.items || []).filter(i => isOpenItem(i) && !/^(meeting|logcheck)$/i.test(String(i.Type || '').trim())));
   const own = {};
   open.forEach(i => { const d = dueOf_(i); if (d && d < today) { const o = String(i.Owner || 'No owner').trim() || 'No owner'; own[o] = (own[o] || 0) + 1; } });
   const owners = Object.keys(own).sort((a, b) => own[b] - own[a]).slice(0, 12);
@@ -7500,7 +7601,7 @@ function mountWorkCharts_(baseOpts) {
 
   const weeks = []; let w = wkStart_(today);
   for (let n = 0; n < 10; n++) { weeks.unshift(w); w = addDays(w, -7); }
-  const all = teamSafe_((DB.items || []).filter(i => !/^meeting$/i.test(String(i.Type || '').trim())));
+  const all = teamSafe_((DB.items || []).filter(i => !/^(meeting|logcheck)$/i.test(String(i.Type || '').trim())));
   const cnt = (f) => weeks.map(s => all.filter(i => { const d = f(i); return d && d >= s && d < addDays(s, 7); }).length);
   const c2 = document.getElementById('chartWeekly');
   if (c2) CHARTS.w = new Chart(c2, { type: 'bar', data: { labels: weeks.map(s => fmtShort_(s)), datasets: [
