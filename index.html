@@ -813,6 +813,7 @@ function render() {
   lucide.createIcons();
   restoreDetails_();
   restoreUi_(keep);
+  refreshModalList_(); // 23d: an open list window keeps its spot and shows the change
 }
 /* v7.77.77 (20 Dec, his words: "keep the list open(expanded) and i click anything it should be stll expanded. unless i press
    collapse"): every folding group remembers whether you opened or closed it, across any redraw */
@@ -3339,25 +3340,33 @@ function meetingBrief_(m, all, full) {
   </div>`;
 }
 function openMeetingBrief_(id) {
-  const m = (MTG_LIST_.length ? MTG_LIST_ : allMeetings_()).find(x => String(x.ID) === String(id));
-  if (!m) return;
-  const gl = guestLine_(m._cal);
-  openModal(`Brief · ${m.Title || 'Meeting'}`, `<div class="text-xs txt-muted mb-2">${esc(fmtDateLong(m.Date))}${m.Time ? ' · ' + esc(m.Time) : ''}${m.Location ? ' · ' + esc(m.Location) : ''}${gl ? ' · ' + esc(gl) : ''}</div>` + meetingBrief_(m, null, true), true);
+  const build = () => { // 23d: rebuilt after a task button, so the brief stays open
+    const m = (MTG_LIST_.length ? MTG_LIST_ : allMeetings_()).find(x => String(x.ID) === String(id));
+    if (!m) return null;
+    const gl = guestLine_(m._cal);
+    return { title: `Brief · ${m.Title || 'Meeting'}`, html: `<div class="text-xs txt-muted mb-2">${esc(fmtDateLong(m.Date))}${m.Time ? ' · ' + esc(m.Time) : ''}${m.Location ? ' · ' + esc(m.Location) : ''}${gl ? ' · ' + esc(gl) : ''}</div>` + meetingBrief_(m, null, true), wide: true };
+  };
+  const v = build();
+  if (!v) return;
+  openModal(v.title, v.html, v.wide, build);
   try { lucide.createIcons(); } catch (e) {}
 }
 function openBriefList_(id, kind) {
   const B = BRIEF_LISTS_[id] || (() => { const m = MTG_LIST_.find(x => String(x.ID) === String(id)); return m ? briefData_(m) : null; })();
   if (!B) return;
-  const today = serverToday();
   const titles = { open: 'Open', changed: 'With news since ' + fmtShort_(B.prev), quiet: 'Open with no news since ' + fmtShort_(B.prev), closed: 'Closed since ' + fmtShort_(B.prev), mails: 'New mail since ' + fmtShort_(B.prev) };
-  let html;
+  let html = '';
   if (kind === 'mails') html = B.mails.map(x => { const parts = String(x.Summary || '').split(' | '); const link = parts.find(t => /^https:\/\/mail\.google\.com\//.test(t.trim()));
     return `<div class="card-sub rounded-xl p-3 text-xs space-y-1"><div class="font-semibold">${esc(fmtShort_(isoOf(x.Date)))} · ${esc(personName_(x.Party))}</div><div>${esc(cleanIds_(parts[0] || ''))}</div>${x.TriageNote ? `<div class="txt-muted">${esc(cleanIds_(x.TriageNote))}</div>` : ''}${link ? `<a href="${esc(link.trim())}" target="_blank" rel="noopener" class="text-blue-400 font-semibold">Open mail</a>` : ''}</div>`; }).join('');
-  else {
-    const list = kind === 'changed' ? B.changed.map(x => x.i) : (B[kind] || []);
-    html = list.map(i => itemCard_(i, today)).join('');
+  const title = `${(B.m.Title || 'Meeting')} · ${titles[kind] || kind}`, wrap = h => `<div class="space-y-2">${h || '<div class="text-xs txt-muted">Nothing.</div>'}</div>`;
+  let build = () => ({ title, html: wrap(html), wide: true });
+  if (kind !== 'mails') {
+    // 23d: the list keeps the tasks it opened with, in the same order; each card is redrawn from the latest row
+    const ids = (kind === 'changed' ? B.changed.map(x => x.i) : (B[kind] || [])).map(i => String(i.ID));
+    build = () => ({ title, html: wrap(ids.map(x => findRow('Items', x)).filter(Boolean).map(i => itemCard_(i, serverToday())).join('')), wide: true });
   }
-  openModal(`${(B.m.Title || 'Meeting')} · ${titles[kind] || kind}`, `<div class="space-y-2">${html || '<div class="text-xs txt-muted">Nothing.</div>'}</div>`, true);
+  const v = build();
+  openModal(v.title, v.html, v.wide, build);
   try { lucide.createIcons(); } catch (e) {}
 }
 
@@ -3427,9 +3436,13 @@ function pointUpdates_(i) {
   return out.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 }
 function openItemCard_(id) {
-  const i = (DB.items || []).find(x => String(x.ID) === String(id));
-  if (!i) return;
-  openModal(String(id), itemCard_(i, serverToday()), true);
+  const build = () => { // 23d: stays open and shows the change after a task button
+    const i = (DB.items || []).find(x => String(x.ID) === String(id));
+    return i ? { title: String(id), html: itemCard_(i, serverToday()), wide: true } : null;
+  };
+  const v = build();
+  if (!v) return;
+  openModal(v.title, v.html, v.wide, build);
 }
 function meetingPointsBlock_(lastMomHtml, inner) {
   const P = meetingPts_(), today = P.today, cm = isCmUser_();
@@ -4225,13 +4238,16 @@ function carryAll_() {
 async function openItemHistory(id) {
   if (/^NEW-/.test(id)) return toast('This task is not saved on the server yet.', true);
   openModal(`History · ${id}`, '<div class="text-xs txt-muted">Loading…</div>');
+  const seq = MODAL_SEQ_; // 23d: if this window was closed meanwhile, do not write over the list under it
   try {
     const r = await apiCall('getItemHistory', { id });
+    if (seq !== MODAL_SEQ_) return;
     const log = (r.log || []).slice().reverse(), tx = (r.transactions || []).slice().reverse();
     document.getElementById('modalBody').innerHTML = `
       ${log.length ? log.map(l => `<div class="card-sub p-2.5 text-xs"><div class="flex justify-between gap-2"><span class="font-semibold">${esc(l.Action)}</span><span class="txt-muted">${esc(fmtStamp(l.Timestamp))}</span></div><div class="txt-muted">${esc(l.By)}${l.Note ? ' · ' + esc(l.Note) : ''}</div></div>`).join('') : '<div class="text-xs txt-muted">No history rows yet.</div>'}
       ${tx.length ? `<h4 class="text-xs font-bold uppercase txt-muted pt-1">Sync record</h4>${tx.map(t => `<div class="text-[11px] txt-muted">${esc(fmtStamp(t.When))} · ${esc(t.Who)} · ${esc(t.Result)}${t.Fields ? ' · ' + esc(t.Fields) : ''}</div>`).join('')}` : ''}`;
   } catch (e) {
+    if (seq !== MODAL_SEQ_) return;
     document.getElementById('modalBody').innerHTML = `<div class="text-xs text-rose-400">${esc(/Unsupported action/i.test(e.message) ? 'History needs the v7.2 server update.' : e.message)}</div>`;
   }
 }
@@ -4638,18 +4654,55 @@ async function toggleMeetingDone(id, status) {
 /* ============================================================================
    MODALS: SETUP, QUICK ADD & EDIT ACTIVITY
 ============================================================================ */
-function openModal(title, html, wide) {
+/* 23d (23 Dec, his words: "when i click ask to act and chose and confirm this pop us is closed and i go to meeting home.
+   i want to cnotinut to check other tasks"): a list window (meeting brief, its lists, a task card) passes `rebuild`, a
+   function that returns { title, html, wide }. A window opened from it (Ask to act, Update, Done, More, History) sits on
+   top; closing that window brings the list back at the same scroll spot, and every render() redraws the list's cards
+   from the saved change. Windows with no rebuild work as before. */
+var MODAL_STACK_ = [], MODAL_CUR_ = null, MODAL_SEQ_ = 0; // var: render() may run before this line on first load
+function modalShown_() { const r = document.getElementById('modalRoot'); return !!r && !r.classList.contains('hidden'); }
+function modalSnap_() {
+  const mc = document.getElementById('modalCard'), open = [];
+  document.querySelectorAll('#modalBody details[data-k]').forEach(d => { if (d.open) open.push(d.getAttribute('data-k')); });
+  return { scroll: mc ? mc.scrollTop : 0, open };
+}
+function modalPaint_(v, snap) {
   const mc = document.getElementById('modalCard'); // v7.77.77: lists of items open in a wide window so each row keeps one line of tags
-  if (mc) { mc.classList.toggle('max-w-lg', !wide); mc.classList.toggle('max-w-5xl', !!wide); }
-  document.getElementById('modalTitle').textContent = title;
-  document.getElementById('modalBody').innerHTML = html;
+  if (mc) { mc.classList.toggle('max-w-lg', !v.wide); mc.classList.toggle('max-w-5xl', !!v.wide); }
+  document.getElementById('modalTitle').textContent = v.title;
+  document.getElementById('modalBody').innerHTML = v.html;
+  MODAL_SEQ_++;
   const r = document.getElementById('modalRoot');
   r.classList.remove('hidden'); r.classList.add('flex');
   lucide.createIcons();
+  if (snap) {
+    document.querySelectorAll('#modalBody details[data-k]').forEach(d => { if (snap.open.includes(d.getAttribute('data-k'))) d.open = true; });
+    if (mc) mc.scrollTop = snap.scroll;
+  }
+}
+function openModal(title, html, wide, rebuild) {
+  if (modalShown_() && MODAL_CUR_) MODAL_STACK_.push(Object.assign({ rebuild: MODAL_CUR_ }, modalSnap_()));
+  else if (!modalShown_()) MODAL_STACK_.length = 0;
+  MODAL_CUR_ = typeof rebuild === 'function' ? rebuild : null;
+  modalPaint_({ title, html, wide }, null);
 }
 function closeModal() {
+  while (MODAL_STACK_.length) { // back to the list window under it, redrawn with the latest data
+    const back = MODAL_STACK_.pop();
+    let v = null;
+    try { v = back.rebuild(); } catch (e) { v = null; }
+    if (v) { MODAL_CUR_ = back.rebuild; modalPaint_(v, back); return; }
+  }
+  MODAL_CUR_ = null;
   const r = document.getElementById('modalRoot');
   r.classList.add('hidden'); r.classList.remove('flex');
+}
+/* called at the end of render(): the list window on screen shows each card as it is now */
+function refreshModalList_() {
+  if (!MODAL_CUR_ || !modalShown_()) return;
+  let v = null;
+  try { v = MODAL_CUR_(); } catch (e) { v = null; }
+  if (v) modalPaint_(v, modalSnap_());
 }
 
 /* v7.1: System_Health (written by every sync). Feed and sign-in rows reach the CM only. */
