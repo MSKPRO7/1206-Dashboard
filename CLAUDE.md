@@ -57,3 +57,5 @@
 
 ## 23 Dec 2026 BUILD 2026-12-23g: Key points picture (his words "the pdf ... is good but to lengthy ... very short list with key points ... as a photo is better so i can put in collanote page top", version unchanged)
 - CM-only "Key points" button in the full meeting brief (beside "Full PDF"): `briefKeyPng_` draws a 760 px wide PNG (2x for sharpness) on a canvas: meeting title, date and time, the meeting's own sections and one line per point (ID, `briefTitle_(i, 60)`, owner in grey, due date when late). No updates, no note lines. `shareOrSave_` shares it on iPad/iPhone (CollaNote) or downloads it; the PDF uses the same helper.
+## 23 Dec 2026 BUILD 2026-12-23h: CM closes without proof (his words "done also should be allowed for me to close without evidence", version unchanged)
+- Done modal (`openDoneModal` / `submitDone`, also used by the meeting brief Done button): for the CM the proof note is optional; with no note and no photo the task closes with Evidence "Closed by CM, no proof (<date>)", so the server's evidence rule still holds and the history says what happened. Other roles still need a note or photo. Report closed and To review Done are unchanged.
