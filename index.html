@@ -3472,7 +3472,8 @@ function submitRemarks_(id) {
 function meetingBrief_(m, all, full) {
   const B = briefData_(m), mid = esc(m.ID);
   BRIEF_LISTS_[m.ID] = B;
-  const n = B.open.length, pdfBtn = isCmUser_() && n ? `<button onclick="downloadBriefPdf_('${mid}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="download" class="w-4 h-4"></i> Download PDF</button>` : '';
+  // 23 Dec: Key points (a short picture for the top of a CollaNote page) first, the full PDF beside it
+  const n = B.open.length, pdfBtn = isCmUser_() && n ? `<div class="flex flex-wrap items-center gap-1.5"><button onclick="downloadBriefKeys_('${mid}')" class="btn-touch px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="camera" class="w-4 h-4"></i> Key points</button><button onclick="downloadBriefPdf_('${mid}')" class="btn-touch px-3 rounded-xl card-sub text-xs font-semibold flex items-center gap-1"><i data-lucide="download" class="w-4 h-4"></i> Full PDF</button></div>` : '';
   const sum = `${n} point${n === 1 ? '' : 's'}${B.nNew ? ` · <span class="text-amber-400">${B.nNew} with news</span>` : ''} since ${esc(fmtShort_(B.prev))}${B.prevM ? ' (' + esc(String(B.prevM.Title).slice(0, 40)) + ')' : ''}${B.closed.length ? ` · <button onclick="openBriefList_('${mid}','closed')" class="text-emerald-400 font-semibold">${B.closed.length} closed</button>` : ''}`;
   if (!full) { // the card on the Meetings tab: the meeting's sections and their counts, the brief opens in full
     return `<div class="card-sub rounded-xl p-3 space-y-2 text-xs">
@@ -3614,26 +3615,91 @@ function briefPdf_(m) {
   const name = `1206 Brief ${title.replace(/[^A-Za-z0-9 #-]+/g, ' ').replace(/#/g, 'No').replace(/\s+/g, ' ').trim().slice(0, 60)} ${day}.pdf`;
   return { bytes: D.build(), name };
 }
+/* iPad and iPhone: the share sheet, so the file goes straight to CollaNote; a computer downloads the file */
+async function shareOrSave_(blob, name, type, what) {
+  const touch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  if (touch && typeof File === 'function' && navigator.canShare) {
+    const file = new File([blob], name, { type });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast(what + ' ready: ' + name);
+}
+const briefMtg_ = id => (MTG_LIST_.length ? MTG_LIST_ : allMeetings_()).find(x => String(x.ID) === String(id));
 async function downloadBriefPdf_(id) {
   if (!isCmUser_()) return;
   try {
-    const m = (MTG_LIST_.length ? MTG_LIST_ : allMeetings_()).find(x => String(x.ID) === String(id));
+    const m = briefMtg_(id);
     if (!m) return;
     const { bytes, name } = briefPdf_(m);
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    // iPad and iPhone: the share sheet, so the PDF goes straight to CollaNote; a computer downloads the file
-    const touch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-    if (touch && typeof File === 'function' && navigator.canShare) {
-      const file = new File([blob], name, { type: 'application/pdf' });
-      if (navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
-      }
-    }
-    const url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    toast('Brief PDF ready: ' + name);
+    await shareOrSave_(new Blob([bytes], { type: 'application/pdf' }), name, 'application/pdf', 'Brief PDF');
   } catch (e) { toast('Could not make the PDF: ' + (e && e.message || e), true); }
+}
+/* 23 Dec (his words: "the pdf ... is good but to lengthy ... very short list with key points for me to remind and as a
+   photo is better so i can put in collanote page top then ... i will put comments as points downside"): the meeting's
+   points as one short picture: section headings and one line per point (ID, owner, a few words), nothing else.
+   Drawn on a canvas on this device. CM only. */
+function briefKeyPoints_(m) {
+  const B = briefData_(m);
+  const rows = [];
+  B.secs.forEach(s => {
+    rows.push({ h: (s.num ? s.no + '  ' : '') + s.title });
+    s.items.forEach(i => { const du = dueOf_(i); rows.push({ id: String(i.ID), who: briefOwner_(i), t: briefTitle_(i, 60) + (du && du < B.today ? ' (due ' + fmtShort_(du) + ')' : '') }); });
+  });
+  return { B, rows };
+}
+function briefKeyPng_(m) {
+  const { B, rows } = briefKeyPoints_(m);
+  const S = 2, W = 760, P = 22, FONT = 'Helvetica, Arial, sans-serif';
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d');
+  const font = (px, bold) => { cx.font = `${bold ? 'bold ' : ''}${px}px ${FONT}`; };
+  const wrap = (txt, px, bold, maxW) => { font(px, bold); const out = []; let line = ''; String(txt).split(/\s+/).filter(Boolean).forEach(w => { const t = line ? line + ' ' + w : w; if (!line || cx.measureText(t).width <= maxW) line = t; else { out.push(line); line = w; } }); if (line) out.push(line); return out; };
+  const title = String(m.Title || 'Meeting'), when = [fmtDateLong(m.Date), m.Time].filter(Boolean).join(' · ');
+  // first pass: the lines and the height
+  const ID_W = 64, ops = [];
+  let y = P;
+  wrap(title, 19, true, W - 2 * P).forEach(t => { ops.push({ k: 'text', x: P, y: y + 17, t, px: 19, b: true, c: '#111827' }); y += 23; });
+  ops.push({ k: 'text', x: P, y: y + 13, t: `${when} · ${B.open.length} key points`, px: 12.5, c: '#6b7280' }); y += 24;
+  rows.forEach(r => {
+    if (r.h) { y += 4; ops.push({ k: 'band', y, h: 22 }); ops.push({ k: 'text', x: P + 8, y: y + 15.5, t: r.h, px: 13.5, b: true, c: '#1f2937' }); y += 27; return; }
+    // ID, the few words, then the owner in grey on the same line when it fits
+    const tw = W - 2 * P - ID_W, lines = wrap(r.t, 13, false, tw);
+    ops.push({ k: 'text', x: P + 4, y: y + 13, t: r.id, px: 12.5, b: true, c: '#1d4ed8' });
+    lines.forEach((t, k) => { ops.push({ k: 'text', x: P + ID_W, y: y + 13 + k * 17, t, px: 13, c: '#111827' }); });
+    font(13, false); const lastW = cx.measureText((lines[lines.length - 1] || '') + '  ').width;
+    font(12, false); const who = '- ' + r.who, whoW = cx.measureText(who).width;
+    if (lastW + whoW <= tw) ops.push({ k: 'text', x: P + ID_W + lastW, y: y + 13 + (lines.length - 1) * 17, t: who, px: 12, c: '#6b7280' });
+    else { ops.push({ k: 'text', x: P + ID_W, y: y + 13 + lines.length * 17, t: who, px: 12, c: '#6b7280' }); lines.push(''); }
+    y += Math.max(1, lines.length) * 17 + 3;
+  });
+  if (!rows.length) { ops.push({ k: 'text', x: P, y: y + 14, t: 'No open points for this meeting.', px: 13, c: '#6b7280' }); y += 22; }
+  y += 8;
+  ops.push({ k: 'text', x: P, y: y + 10, t: '1206 Muttrah Square · as of ' + fmtShort_(serverToday()) + ' ' + String(serverToday()).slice(0, 4), px: 10, c: '#9ca3af' }); y += 16 + P / 2;
+  // second pass: draw at twice the size, so it stays sharp in CollaNote
+  cv.width = W * S; cv.height = Math.ceil(y) * S;
+  cx.scale(S, S);
+  cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, W, y);
+  ops.forEach(o => {
+    if (o.k === 'band') { cx.fillStyle = '#eef2f7'; cx.fillRect(P, o.y, W - 2 * P, o.h); return; }
+    font(o.px, o.b); cx.fillStyle = o.c; cx.fillText(o.t, o.x, o.y);
+  });
+  const day = isoOf(m.Date) || serverToday();
+  const name = `1206 Key points ${title.replace(/[^A-Za-z0-9 #-]+/g, ' ').replace(/#/g, 'No').replace(/\s+/g, ' ').trim().slice(0, 60)} ${day}.png`;
+  return { cv, name };
+}
+async function downloadBriefKeys_(id) {
+  if (!isCmUser_()) return;
+  try {
+    const m = briefMtg_(id);
+    if (!m) return;
+    const { cv, name } = briefKeyPng_(m);
+    const blob = await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('no image')), 'image/png'));
+    await shareOrSave_(blob, name, 'image/png', 'Key points');
+  } catch (e) { toast('Could not make the key points picture: ' + (e && e.message || e), true); }
 }
 function openBriefList_(id, kind) {
   const B = BRIEF_LISTS_[id] || (() => { const m = MTG_LIST_.find(x => String(x.ID) === String(id)); return m ? briefData_(m) : null; })();
