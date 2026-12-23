@@ -243,9 +243,14 @@ if (CFG.key) { delete CFG.key; localStorage.setItem(LS_CFG, JSON.stringify(CFG))
   try {
     const u = new URL(location.href), api = u.searchParams.get('api');
     if (api && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(api)) {
-      CFG.url = api; localStorage.setItem(LS_CFG, JSON.stringify(CFG));
-      u.searchParams.delete('api'); history.replaceState(null, '', u.toString());
+      // 22b: a link must never swap a working server silently (the sign-in token would go to the new address)
+      const change = !CFG.url || CFG.url === api || confirm('This link changes the dashboard server to:\n' + api + '\n\nOnly continue if Mahmood sent you this link.');
+      if (change && CFG.url !== api) {
+        if (CFG.url) localStorage.removeItem(LS_FBCFG);
+        CFG.url = api; localStorage.setItem(LS_CFG, JSON.stringify(CFG));
+      }
     }
+    if (api) { u.searchParams.delete('api'); history.replaceState(null, '', u.toString()); }
   } catch (e) {}
 })();
 let DB = null; // v7.1: cached data lives in IndexedDB (loaded at boot, before sign-in finishes)
@@ -1472,7 +1477,7 @@ function procNoteLine_(n) {
 }
 function procUpdateBtn_(key, ref, item) {
   if (!isCM_() || !key) return '';
-  const a = v => JSON.stringify(String(v || '')).replace(/"/g, '&quot;');
+  const a = v => esc(JSON.stringify(String(v || '')));
   return `<button onclick="event.stopPropagation();openProcNote_(${a(key)}, ${a(ref)}, ${a(item)})" class="shrink-0 px-2.5 py-1 rounded-lg card-sub text-[11px] font-bold">Update</button>`;
 }
 function openProcNote_(key, ref, item) {
@@ -1488,7 +1493,7 @@ function openProcNote_(key, ref, item) {
       <textarea id="pnNote" rows="3" maxlength="300" placeholder="e.g. in the marine subcontract scope" class="w-full px-2.5 py-2 rounded-xl card-sub">${esc(n.CMNote || '')}</textarea></label>
     <p class="text-[11px] txt-muted">The hourly check looks for the number in the procurement track, the requests and the mail, then marks it Verified or Check. Done items leave the due lists only once Verified.</p>
     <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-3 py-1.5 rounded-xl card-sub font-semibold">Cancel</button>
-      <button id="pnSave" onclick="saveProcNote_(${JSON.stringify(key).replace(/"/g, '&quot;')}, ${JSON.stringify(ref || '').replace(/"/g, '&quot;')}, ${JSON.stringify(item || '').replace(/"/g, '&quot;')})" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-semibold">Save</button></div>
+      <button id="pnSave" onclick="saveProcNote_(${esc(JSON.stringify(key))}, ${esc(JSON.stringify(ref || ''))}, ${esc(JSON.stringify(item || ''))})" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-semibold">Save</button></div>
   </div>`);
 }
 async function saveProcNote_(key, ref, item) {
@@ -2037,7 +2042,7 @@ function viewProcQuotes_() {
   const types = [...new Set(all.map(r => r.Type).filter(Boolean))].sort();
   const discs = [...new Set(all.map(r => r.Discipline).filter(Boolean))].filter(d => !/^civil$/i.test(d)).sort();
   const openRef = STATE.procQOpen || '';
-  const toggle = ref => `STATE.procQOpen=(STATE.procQOpen===${JSON.stringify(ref).replace(/"/g, '&quot;')}?'':${JSON.stringify(ref).replace(/"/g, '&quot;')});render()`;
+  const toggle = ref => `STATE.procQOpen=(STATE.procQOpen===${esc(JSON.stringify(ref))}?'':${esc(JSON.stringify(ref))});render()`;
   const stageBadge = x => isFinalized_(x)
     ? `<span class="inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border-emerald-500/30">Finalized</span>`
     : `<span class="inline-block px-2 py-0.5 rounded-lg border text-[10px] font-bold leading-snug line-clamp-2 ${badgeClass(x.MailStage || x.TrackerStage)}" title="${esc(x.MailStage || x.TrackerStage || '')}">${esc(x.MailStage || x.TrackerStage || '—')}</span>`;
@@ -2101,7 +2106,7 @@ function courtClass_(c) {
     : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
 }
 function chipRow_(items, cur, setter) {
-  return `<div class="flex flex-wrap gap-1.5">${items.map(([id, label]) => `<button onclick="${setter}=${JSON.stringify(id).replace(/"/g, '&quot;')};render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${cur === id ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${esc(label)}</button>`).join('')}</div>`;
+  return `<div class="flex flex-wrap gap-1.5">${items.map(([id, label]) => `<button onclick="${setter}=${esc(JSON.stringify(id))};render()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${cur === id ? 'bg-blue-600 text-white border-blue-600' : 'card-sub txt-muted'}">${esc(label)}</button>`).join('')}</div>`;
 }
 function openLink_(url) { return url && /^https:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="text-blue-400 hover:underline font-semibold">Open ↗</a>` : ''; }
 
@@ -4106,8 +4111,8 @@ async function submitDone(id) {
     const who = askPeople_().find(p => p.name.toLowerCase().split(/\s+/).some(w => w.length > 2 && note.toLowerCase().includes(w)));
     closeModal();
     openModal(`Not done yet? · ${id}`, `<div class="text-xs">Your note reads like you asked someone to act: "${esc(note)}".</div>
-      <button onclick="closeModal();openAskAct_('${esc(id)}', ${JSON.stringify(who ? who.name : '').replace(/"/g, '&quot;')}, ${JSON.stringify(note).replace(/"/g, '&quot;')})" class="w-full py-2.5 rounded-xl bg-purple-600 text-white font-bold text-xs">Ask ${esc(who ? who.name.split(' ')[0] : 'someone')} to act instead</button>
-      <button onclick="STATE.doneAnyway=true;closeModal();openDoneModal('${esc(id)}');setTimeout(() => { const t = document.getElementById('dnNote'); if (t) t.value = ${JSON.stringify(note).replace(/"/g, '&quot;')}; }, 30)" class="w-full py-2.5 rounded-xl card-sub font-semibold text-xs">It is done, close it</button>`);
+      <button onclick="closeModal();openAskAct_('${esc(id)}', ${esc(JSON.stringify(who ? who.name : ''))}, ${esc(JSON.stringify(note))})" class="w-full py-2.5 rounded-xl bg-purple-600 text-white font-bold text-xs">Ask ${esc(who ? who.name.split(' ')[0] : 'someone')} to act instead</button>
+      <button onclick="STATE.doneAnyway=true;closeModal();openDoneModal('${esc(id)}');setTimeout(() => { const t = document.getElementById('dnNote'); if (t) t.value = ${esc(JSON.stringify(note))}; }, 30)" class="w-full py-2.5 rounded-xl card-sub font-semibold text-xs">It is done, close it</button>`);
     return;
   }
   STATE.doneAnyway = false;
