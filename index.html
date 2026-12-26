@@ -234,6 +234,7 @@ const LS_FBCFG = 'p1206_fb_cfg_v7';
 const LS_THEME = 'p1206_theme_v4';
 const PAGE_API_VERSION = 7;
 const PAGE_VERSION = '8.0.0'; // keep equal to VERSION in sw.js (CI checks it)
+const PAGE_BUILD = '2026-12-26a'; // keep equal to BUILD in sw.js (CI checks it)
 const TAB_V7_NAME = { myday: 'brief', followups: 'tasks', expenses: 'records', system: 'system' }; // page tab -> v7 role tab name
 
 localStorage.removeItem('p1206_data_cache_v4');
@@ -6153,7 +6154,7 @@ function followPane_(L, chase) {
    v7.13: no mail or chat ids, newest first by day, a peek at the source mail, 15 at a time ---------- */
 const WATCH_SUBS = [['verify', 'To verify'], ['conflict', 'Conflict'], ['verified', 'Verified']];
 function insVerdict_(x) { return String(x.Verification || '').trim() || 'To verify'; }
-const TOOL_NAME_RE_ = /\b(gemini|claude|chatgpt|openai|copilot|zapier|ai)\b/i;
+const TOOL_NAME_RE_ = /\b(gemini|claude|antigravity|chatgpt|openai|copilot|zapier|ai)\b/i;
 function noToolName_(v) { const t = String(v || ''); return TOOL_NAME_RE_.test(t) ? '' : t; }
 function insKind_(x) { const s = String(x.Source || '').toUpperCase(); return /^MAIL-/.test(s) ? 'mail' : /^WA-/.test(s) ? 'wa' : 'other'; }
 function insSourcePeek_(x) {

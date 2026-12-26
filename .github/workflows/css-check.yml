@@ -26,8 +26,11 @@ jobs:
         run: |
           page=$(grep -oP "const PAGE_VERSION = '\K[^']+" index.html)
           sw=$(grep -oP "const VERSION = '\K[^']+" sw.js)
-          echo "page $page, sw $sw"
+          pbuild=$(grep -oP "const PAGE_BUILD = '\K[^']+" index.html)
+          swbuild=$(grep -oP "const BUILD = '\K[^']+" sw.js)
+          echo "page $page ($pbuild), sw $sw ($swbuild)"
           [ "$page" = "$sw" ] || { echo "::error::PAGE_VERSION ($page) and sw.js VERSION ($sw) differ."; exit 1; }
+          [ -n "$pbuild" ] && [ "$pbuild" = "$swbuild" ] || { echo "::error::PAGE_BUILD ($pbuild) and sw.js BUILD ($swbuild) differ."; exit 1; }
       - name: No CDN scripts or styles
         run: |
           if grep -nE '<(script|link)[^>]+(https?:)?//' index.html; then echo "::error::index.html loads a file from another site."; exit 1; fi
