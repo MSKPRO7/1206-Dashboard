@@ -6,8 +6,8 @@
    - push / notificationclick show the alerts the server sends (FCM data messages).
    Keep VERSION equal to PAGE_VERSION in index.html (the CSS check workflow tests it). */
 const VERSION = '8.0.0';
-// BUILD changes with every page change inside one version, so installed apps re-download the page (v7.77.77, 19 Dec)
-const BUILD = '2026-12-23h';
+// BUILD changes with every page change inside one version, so installed apps re-download the page (keep equal to PAGE_BUILD in index.html)
+const BUILD = '2026-12-26a';
 const CACHE = 'p1206-cmd-v' + VERSION + '-' + BUILD;
 const SHELL = [
   './', './index.html', './manifest.json', './styles.css',
